@@ -96,7 +96,7 @@ import {
   assignRecordsToManager as _assignRecordsToManager,
   listPersonalLeadFolders as _listPersonalLeadFolders,
   addPersonalLead as _addPersonalLead,
-  type PersonalLeadFolder,
+  type PersonalLeadOptions,
   type FolderInput,
   type ImportChunkResult,
   type HandoffResult,
@@ -747,19 +747,19 @@ export async function assignRecordsToManager(
 }
 
 export type { HandoffResult } from '@/app/actions/dataBank';
-export type { PersonalLeadFolder } from '@/app/actions/dataBank';
+export type { PersonalLeadFolder, PersonalLeadRecipient, PersonalLeadOptions } from '@/app/actions/dataBank';
 
-/** The admin's Data Bank folders an employee may file a personal lead under — names only. */
-export async function listPersonalLeadFolders(token: string): Promise<ActionResult<PersonalLeadFolder[]>> {
+/** The folders a personal lead may be filed under, and (admin / manager) who it may go to. */
+export async function listPersonalLeadFolders(token: string): Promise<ActionResult<PersonalLeadOptions>> {
   if (IS_DEMO) return demo.listPersonalLeadFolders();
   return _listPersonalLeadFolders(token);
 }
 
-/** An employee's own lead, assigned to them and filed under a Data Bank folder. */
+/** A lead somebody found themselves, filed under a Data Bank folder and given to the person chosen. */
 export async function addPersonalLead(
   token: string,
-  input: { folderId: string; name: string; phone: string }
-): Promise<ActionResult<{ leadId: string; folderName: string }>> {
+  input: { folderId: string; name: string; phone: string; assignToUid?: string | null }
+): Promise<ActionResult<{ leadId: string; folderName: string; assigneeName: string; self: boolean }>> {
   if (IS_DEMO) return demo.addPersonalLead(input);
   return _addPersonalLead(token, input);
 }

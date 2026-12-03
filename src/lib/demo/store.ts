@@ -4223,26 +4223,44 @@ export const demo = {
     return ok({ leadId, clientFolderId: goesToClients && folder ? `db_${assignedUserId}_${folder.id}` : null });
   },
 
-  /** Mirrors `listPersonalLeadFolders` — the admin's own folders, names only. */
-  listPersonalLeadFolders: () =>
-    ok(
-      state.dataBankFolders
-        .filter((f) => !f.subAdminUid && !f.sourceFolderId)
-        .map((f) => ({ id: f.id, name: f.name, code: f.code ?? null }))
-        .sort((a, b) => a.name.localeCompare(b.name))
-    ),
-
-  /** Mirrors `addPersonalLead`: the employee's own lead, filed under an admin folder. */
-  addPersonalLead: (input: { folderId: string; name: string; phone: string }) => {
+  /** Mirrors `listPersonalLeadFolders` — folders the caller may file under, and who it may go to. */
+  listPersonalLeadFolders: () => {
     const session = getDemoSession();
-    if (session?.role !== 'employee') return fail("Personal leads are added from an employee's own account.");
+    const folders = state.dataBankFolders
+      .filter((f) => !f.sourceFolderId && (session?.role === 'admin' || !f.subAdminUid || f.subAdminUid === session?.uid))
+      .map((f) => ({ id: f.id, name: f.name, code: f.code ?? null }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!session || session.role === 'employee') return ok({ folders, recipients: [] });
+    const others = state.employees
+      .filter((e) => e.uid !== session.uid && e.status !== 'DISABLED')
+      .filter((e) => session.role === 'admin' || (e.accessRole !== 'subadmin' && e.subAdminUid === session.uid))
+      .map((e) => ({
+        uid: e.uid,
+        name: e.name,
+        role: (e.accessRole === 'subadmin' ? 'subadmin' : 'employee') as 'subadmin' | 'employee',
+        self: false,
+      }));
+    return ok({
+      folders,
+      recipients: [{ uid: session.uid, name: session.name, role: session.role, self: true }, ...others],
+    });
+  },
+
+  /** Mirrors `addPersonalLead`: anyone's lead, filed under a folder and given to the person chosen. */
+  addPersonalLead: (input: { folderId: string; name: string; phone: string; assignToUid?: string | null }) => {
+    const session = getDemoSession();
+    if (!session) return fail('Sign in again.');
     const name = (input.name ?? '').trim();
     const phone = (input.phone ?? '').trim();
     const key = phoneKey(phone);
     if (!name) return fail("Enter the lead's name.");
     if (!key) return fail('Enter a usable phone number.');
     const folder = state.dataBankFolders.find((f) => f.id === input.folderId);
-    if (!folder || folder.subAdminUid || folder.sourceFolderId) {
+    if (
+      !folder ||
+      folder.sourceFolderId ||
+      (session.role !== 'admin' && folder.subAdminUid && folder.subAdminUid !== session.uid)
+    ) {
       return fail('Choose one of the Data Bank folders offered.');
     }
     const heldAsRow = state.dataBankRecords.some(
@@ -4250,7 +4268,17 @@ export const demo = {
     );
     if (heldAsRow || demoHandedOut(folder.id, key)) return fail(personalDuplicateMessage(folder.name));
 
-    const employee = state.employees.find((e) => e.uid === session.uid);
+    const targetUid = session.role === 'employee' ? session.uid : input.assignToUid || session.uid;
+    const self = targetUid === session.uid;
+    const employee = state.employees.find((e) => e.uid === targetUid);
+    if (!self) {
+      if (!employee || employee.status === 'DISABLED') return fail('Choose somebody from the list.');
+      if (session.role === 'subadmin' && (employee.accessRole === 'subadmin' || employee.subAdminUid !== session.uid)) {
+        return fail('You can assign to your own team, or to yourself.');
+      }
+    }
+    const targetIsManager = self ? session.role === 'subadmin' : employee?.accessRole === 'subadmin';
+    const assigneeName = self ? session.name : (employee?.name ?? session.name);
     const leadId = nextId('lead');
     const stamp = now();
     state.leads = [
@@ -4263,13 +4291,13 @@ export const demo = {
         status: 'ACCEPTED',
         source: 'DATA_BANK',
         personalLead: true,
-        assignedUserId: session.uid,
-        assigneeName: employee?.name ?? session.name,
-        attemptedAssignees: [session.uid],
+        assignedUserId: targetUid,
+        assigneeName,
+        attemptedAssignees: [targetUid],
         distributionMethod: 'MANUAL',
         dataBankFolderId: folder.id,
         dataBankFolderName: folder.name,
-        subAdminUid: employee?.subAdminUid ?? null,
+        subAdminUid: targetIsManager ? targetUid : self && session.role === 'admin' ? null : (employee?.subAdminUid ?? null),
         ...campaignForFolderLead({ folder }),
         followUpCount: 0,
         callCount: 0,
@@ -4287,6 +4315,6 @@ export const demo = {
     folder.promotedCount += 1;
     state.dataBankFolders = [...state.dataBankFolders];
     emit();
-    return ok({ leadId, folderName: folder.name });
+    return ok({ leadId, folderName: folder.name, assigneeName, self });
   },
 };

@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * An employee's **personal lead** — a client they found themselves.
+ * A **personal lead** — a client somebody found themselves. Every role has it.
  *
- * Three fields: the name, the number, and which of the admin's Data Bank
- * folders it belongs under. The lead is theirs at once (it lands in their own
- * pipeline, accepted) and it appears in that folder's Assigned list under their
- * name, so the admin sees where it came from and who has it. See
+ * The name, the number, which Data Bank folder it belongs under and — for the
+ * admin and a manager — **who it goes to**: themselves, or somebody they may
+ * hand a lead to. An employee's is always their own. The lead is accepted at
+ * once and appears in that folder's Assigned list under the holder's name. See
  * `addPersonalLead`.
  *
  * **What the employee is shown is deliberately thin.** The folder list is names
@@ -18,12 +18,13 @@
  */
 
 import { useEffect, useState } from "react";
-import { Database, UserPlus } from "lucide-react";
+import { Database, UserPlus, UserCheck } from "lucide-react";
 import { OverlayPanel, OverlayCard } from "@/components/ui/OverlayPanel";
 import {
   addPersonalLead,
   listPersonalLeadFolders,
   type PersonalLeadFolder,
+  type PersonalLeadRecipient,
 } from "@/lib/clientActions";
 
 const INK = "var(--ink)";
@@ -42,6 +43,8 @@ export function PersonalLeadModal({
   onAdded: (message: string, leadId: string) => void;
 }) {
   const [folders, setFolders] = useState<PersonalLeadFolder[] | null>(null);
+  const [recipients, setRecipients] = useState<PersonalLeadRecipient[]>([]);
+  const [assignTo, setAssignTo] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [folderId, setFolderId] = useState("");
   const [name, setName] = useState("");
@@ -57,8 +60,11 @@ export function PersonalLeadModal({
       try {
         const res = await listPersonalLeadFolders(await getIdToken());
         if (!live) return;
-        if (res.ok) setFolders(res.data);
-        else {
+        if (res.ok) {
+          setFolders(res.data.folders);
+          setRecipients(res.data.recipients);
+          setAssignTo(res.data.recipients.find((r) => r.self)?.uid ?? "");
+        } else {
           setFolders([]);
           setLoadError(res.error);
         }
@@ -85,9 +91,15 @@ export function PersonalLeadModal({
         folderId,
         name: name.trim(),
         phone: phone.trim(),
+        assignToUid: recipients.length > 0 ? assignTo || null : null,
       });
       if (res.ok) {
-        onAdded(`${name.trim()} added to your leads, filed under ${res.data.folderName}.`, res.data.leadId);
+        onAdded(
+          res.data.self
+            ? `${name.trim()} added to your leads, filed under ${res.data.folderName}.`
+            : `${name.trim()} given to ${res.data.assigneeName}, filed under ${res.data.folderName}.`,
+          res.data.leadId
+        );
       } else {
         setError(res.error);
       }
@@ -103,7 +115,7 @@ export function PersonalLeadModal({
   return (
     <OverlayPanel
       title="Add a personal lead"
-      subtitle="A client you found yourself"
+      subtitle={recipients.length > 0 ? "A client you found — keep it or give it to someone" : "A client you found yourself"}
       icon={<UserPlus size={18} color="#fff" />}
       maxWidth={480}
       onClose={onClose}
@@ -153,13 +165,13 @@ export function PersonalLeadModal({
         <OverlayCard
           title="Data Bank folder"
           icon={<Database size={14} color={TEAL} />}
-          hint="Where this client came from. The lead is yours either way."
+          hint={recipients.length > 0 ? "Where this client came from." : "Where this client came from. The lead is yours either way."}
         >
           {folders === null ? (
             <p style={{ fontSize: 13, color: FAINT }}>Loading folders…</p>
           ) : folders.length === 0 ? (
             <p style={{ fontSize: 13, color: FAINT }}>
-              {loadError ?? "There are no Data Bank folders to file a lead under yet. Ask your admin to create one."}
+              {loadError ?? "There are no Data Bank folders to file a lead under yet. Create one in the Data Bank first."}
             </p>
           ) : (
             <label style={fieldWrap}>
@@ -180,6 +192,58 @@ export function PersonalLeadModal({
             </label>
           )}
         </OverlayCard>
+
+        {recipients.length > 0 && (
+          <OverlayCard
+            title="Assign to"
+            icon={<UserCheck size={14} color={TEAL} />}
+            hint="Who works this lead. It is accepted for them straight away."
+          >
+            <label style={fieldWrap}>
+              <span style={labelStyle}>Person</span>
+              <select
+                value={assignTo}
+                onChange={(event) => setAssignTo(event.target.value)}
+                disabled={busy}
+                style={inputStyle}
+              >
+                {recipients.some((r) => r.self) && (
+                  <optgroup label="Me">
+                    {recipients
+                      .filter((r) => r.self)
+                      .map((r) => (
+                        <option key={r.uid} value={r.uid}>
+                          Myself ({r.name})
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+                {recipients.some((r) => !r.self && r.role === "employee") && (
+                  <optgroup label="Employees">
+                    {recipients
+                      .filter((r) => !r.self && r.role === "employee")
+                      .map((r) => (
+                        <option key={r.uid} value={r.uid}>
+                          {r.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+                {recipients.some((r) => !r.self && r.role === "subadmin") && (
+                  <optgroup label="Managers">
+                    {recipients
+                      .filter((r) => !r.self && r.role === "subadmin")
+                      .map((r) => (
+                        <option key={r.uid} value={r.uid}>
+                          {r.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          </OverlayCard>
+        )}
 
         {error && (
           <p

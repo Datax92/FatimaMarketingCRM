@@ -376,8 +376,8 @@ export function LeadsWorkspace({
               <span>Folders</span>
             </Link>
           )}
-          {/* An employee's own lead, filed under a Data Bank folder. */}
-          {!scope && workspaceRole === "employee" && (
+          {/* A personal lead — every role; admin and managers choose who gets it. */}
+          {!scope && (
             <button
               onClick={() => setPersonalOpen(true)}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white py-1.5 pr-3.5 pl-3 text-[12.5px] text-[var(--brand)] transition-colors hover:bg-[var(--brand-wash)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"

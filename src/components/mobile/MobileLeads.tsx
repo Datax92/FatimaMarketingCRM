@@ -251,8 +251,8 @@ export function MobileLeads({
             </h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-            {/* An employee's own lead, filed under a Data Bank folder. */}
-            {!scope && workspaceRole === "employee" && (
+            {/* A personal lead — every role; admin and managers choose who gets it. */}
+            {!scope && (
               <HeaderCircle label="Add a personal lead" onClick={() => setPersonalOpen(true)}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
                   <path d="M12 5v14M5 12h14" />

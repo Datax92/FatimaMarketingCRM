@@ -1842,75 +1842,132 @@ export async function assignRecordsToManager(
 }
 
 /* -------------------------------------------------------------------------- */
-/* An employee's personal lead                                                 */
+/* A personal lead — anyone's                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** What an employee is shown when choosing where a personal lead is filed: a name, nothing more. */
+/** A folder a personal lead may be filed under: a name, nothing more. */
 export interface PersonalLeadFolder {
   id: string;
   name: string;
   code: string | null;
 }
 
+/** Somebody a personal lead may be given to. `self` is the caller. */
+export interface PersonalLeadRecipient {
+  uid: string;
+  name: string;
+  role: "admin" | "subadmin" | "employee";
+  self: boolean;
+}
+
+export interface PersonalLeadOptions {
+  folders: PersonalLeadFolder[];
+  /** Empty for an employee: their personal lead is always their own. */
+  recipients: PersonalLeadRecipient[];
+}
+
 /**
- * The folders an employee may file a personal lead under.
+ * Whether `auth` may file a personal lead under this folder.
  *
- * **The admin's own folders only** — not a manager's list, not a manager's
- * mirror, not one being deleted. An employee cannot create a folder and cannot
- * read the Data Bank at all (the Security Rules refuse both collections), so
- * this action is the only view they get of it, and it returns names and ids and
- * nothing else: no counts, no fields, no rows.
+ * - **Employee**: the admin's own folders (they cannot read the Data Bank, so
+ *   this is all they are ever shown, names only).
+ * - **Manager**: the admin's folders and their own.
+ * - **Admin**: every folder that is not a manager's mirror.
+ *
+ * A mirror (`sourceFolderId`) and a folder being deleted are never offered.
+ */
+function mayFilePersonalLead(
+  auth: DecodedAuth,
+  folder: { subAdminUid?: string | null; sourceFolderId?: string | null; deletionPending?: boolean }
+): boolean {
+  if (folder.sourceFolderId || folder.deletionPending) return false;
+  if (auth.role === "admin") return true;
+  if (!folder.subAdminUid) return true;
+  return auth.role === "subadmin" && folder.subAdminUid === auth.uid;
+}
+
+/**
+ * What the Add personal lead form offers: the folders the caller may file under
+ * and, for the admin and a manager, who the lead may go to — themselves first,
+ * then the people they may hand a lead to (the same reach `resolveAssignee`
+ * enforces: the admin anybody active, a manager their own team).
  */
 export async function listPersonalLeadFolders(
   token: string
-): Promise<ActionResult<PersonalLeadFolder[]>> {
+): Promise<ActionResult<PersonalLeadOptions>> {
   return runAction("listPersonalLeadFolders", async () => {
     const auth = await verifyAuth(token);
-    if (auth.role !== "employee") {
-      throw new UserFacingError("Personal leads are added from an employee's own account.");
-    }
 
     const snap = await adminDb.collection(FOLDERS).orderBy("name").get();
-    return snap.docs
+    const folders = snap.docs
       .filter((doc) => {
         const data = doc.data();
-        return !data.subAdminUid && !data.sourceFolderId && data.deletionPending !== true;
+        return mayFilePersonalLead(auth, {
+          subAdminUid: (data.subAdminUid as string | null | undefined) ?? null,
+          sourceFolderId: (data.sourceFolderId as string | null | undefined) ?? null,
+          deletionPending: data.deletionPending === true,
+        });
       })
       .map((doc) => ({
         id: doc.id,
         name: (doc.data().name as string) ?? "Untitled",
         code: (doc.data().code as string | null | undefined) ?? null,
       }));
+
+    if (auth.role === "employee") return { folders, recipients: [] };
+
+    const users =
+      auth.role === "admin"
+        ? await adminDb.collection("users").where("role", "in", ["employee", "subadmin"]).get()
+        : await adminDb
+            .collection("users")
+            .where("subAdminUid", "==", auth.uid)
+            .where("role", "==", "employee")
+            .get();
+
+    const others: PersonalLeadRecipient[] = users.docs
+      .filter((doc) => doc.id !== auth.uid && doc.data().status !== "DISABLED")
+      .map((doc) => ({
+        uid: doc.id,
+        name: (doc.data().name as string) ?? (doc.data().email as string) ?? "Unnamed",
+        role: (doc.data().role as PersonalLeadRecipient["role"]) ?? "employee",
+        self: false,
+      }))
+      .sort((a, b) => (a.role === b.role ? a.name.localeCompare(b.name) : a.role === "employee" ? -1 : 1));
+
+    const me: PersonalLeadRecipient = {
+      uid: auth.uid,
+      name: auth.name ?? auth.email ?? "Myself",
+      role: auth.role as PersonalLeadRecipient["role"],
+      self: true,
+    };
+    return { folders, recipients: [me, ...others] };
   });
 }
 
 /**
- * Adds a lead an employee found themselves, filed under a Data Bank folder.
+ * Adds a lead somebody found themselves, filed under a Data Bank folder.
  *
- * **It is their lead from the first second**: written straight to ACCEPTED,
- * assigned to them, on their manager's team — the same shape a promotion
- * writes, so every screen that reads a promoted lead reads this one. And it is
- * the folder's: `dataBankFolderId` is what puts it in that folder's Assigned
- * list under the employee's name, and what makes its source read
- * `Data Bank (GFS)` everywhere.
+ * **Anyone may add one** (owner, 2026-12-03). An employee's is always their
+ * own. The admin and a manager choose who it goes to — themselves or somebody
+ * they may hand a lead to — and it lands exactly where a Data Bank promotion to
+ * that person lands: an employee's pipeline, or the admin's / manager's Client
+ * section in the folder mirroring the source.
  *
- * **No record row is written.** A folder's assigned rows are derived from the
- * leads that name it (`lib/dataBankAssigned`), so a row would only be a second
- * copy of a number that is already a lead — the thing this module refuses.
+ * It is written ACCEPTED: handing it to somebody is a decision, not an offer.
+ * `dataBankFolderId` puts it in that folder's Assigned list and makes its source
+ * read `Data Bank (GFS)` everywhere.
  *
- * **One number, one lead per folder**, the same rule an import and a promotion
- * follow: refused if the folder still holds it as a row or has already handed
- * it out. The refusal names nobody (`personalDuplicateMessage`).
+ * **No record row is written** — a folder's assigned rows are derived from the
+ * leads that name it. **One number, one lead per folder**, the same rule an
+ * import and a promotion follow; the refusal names nobody.
  */
 export async function addPersonalLead(
   token: string,
-  input: { folderId: string; name: string; phone: string }
-): Promise<ActionResult<{ leadId: string; folderName: string }>> {
+  input: { folderId: string; name: string; phone: string; assignToUid?: string | null }
+): Promise<ActionResult<{ leadId: string; folderName: string; assigneeName: string; self: boolean }>> {
   return runAction("addPersonalLead", async () => {
     const auth = await verifyAuth(token);
-    if (auth.role !== "employee") {
-      throw new UserFacingError("Personal leads are added from an employee's own account.");
-    }
 
     const name = (input.name ?? "").trim();
     const phone = (input.phone ?? "").trim();
@@ -1922,10 +1979,17 @@ export async function addPersonalLead(
 
     const folder = await loadFolder(input.folderId);
     // The same set `listPersonalLeadFolders` offers, re-checked rather than
-    // trusted: a crafted request must not file a lead under a manager's list.
-    if (folder.subAdminUid || folder.sourceFolderId || folder.deletionPending) {
+    // trusted: a crafted request must not file a lead under somebody else's list.
+    if (!mayFilePersonalLead(auth, folder)) {
       throw new UserFacingError("Choose one of the Data Bank folders offered.");
     }
+
+    // Who gets it. An employee: always themselves. Admin / manager: the person
+    // chosen, checked by the same rule a Data Bank promotion uses.
+    const wanted =
+      auth.role === "employee" ? auth.uid : (input.assignToUid ?? "").trim() || auth.uid;
+    const target = await resolveAssignee(auth, wanted);
+    const self = target.uid === auth.uid;
 
     const duplicate = personalDuplicateMessage(folder.name);
     const scope = [
@@ -1945,10 +2009,16 @@ export async function addPersonalLead(
       throw new UserFacingError(duplicate);
     }
 
-    const profileSnap = await adminDb.collection("users").doc(auth.uid).get();
-    const profile = profileSnap.data() ?? {};
-    const employeeName = (profile.name as string) ?? auth.email ?? "An employee";
-    const subAdminUid = (profile.subAdminUid as string | undefined) ?? null;
+    const actorName = auth.name ?? auth.email ?? "Somebody";
+    const folderName = folder.name ?? "the Data Bank";
+
+    // An admin or a manager holding a lead works it from their Client section,
+    // as with a promotion to them. Created before the batch (see
+    // `ensureClientFolder`).
+    const clientFolder =
+      target.role !== "employee"
+        ? (await ensureClientFolder(target, { id: folder.ref.id, name: folderName }, auth)).ref
+        : null;
 
     const now = FieldValue.serverTimestamp();
     const leadRef = adminDb.collection("leads").doc();
@@ -1964,18 +2034,19 @@ export async function addPersonalLead(
       source: "DATA_BANK",
       dataBankFolderId: folder.ref.id,
       dataBankFolderName: folder.name,
-      // Marks the lead as one the employee brought in, rather than one handed
-      // to them. Nothing gates on it; it is the answer to "where did this come
-      // from" when somebody asks.
+      // A lead somebody brought in, rather than one from an ad or an import.
+      // Nothing gates on it; it answers "where did this come from".
       personalLead: true,
-      assignedUserId: auth.uid,
-      assigneeName: employeeName,
-      attemptedAssignees: [auth.uid],
+      personalLeadByUid: auth.uid,
+      personalLeadByName: actorName,
+      assignedUserId: target.uid,
+      assigneeName: target.name,
+      attemptedAssignees: [target.uid],
       distributionMethod: "MANUAL",
       assignedByUid: auth.uid,
-      assignedByRole: "employee",
-      assignedByName: employeeName,
-      subAdminUid,
+      assignedByRole: auth.role,
+      assignedByName: actorName,
+      subAdminUid: target.subAdminUid,
       // Added into a campaign's folder, it counts in that campaign.
       ...campaignForFolderLead({ folder }),
       followUpCount: 0,
@@ -1991,35 +2062,64 @@ export async function addPersonalLead(
       type: "PERSONAL_LEAD_ADDED",
       actorUid: auth.uid,
       at: now,
-      meta: { folderId: folder.ref.id, folderName: folder.name, addedByName: employeeName },
+      meta: {
+        folderId: folder.ref.id,
+        folderName: folder.name,
+        addedByName: actorName,
+        assignedTo: target.uid,
+        assignedToName: target.name,
+      },
     });
+
+    if (clientFolder) {
+      batch.set(clientMemberRef(clientFolder.id, leadRef.id), {
+        folderId: clientFolder.id,
+        leadId: leadRef.id,
+        leadName: name,
+        subAdminUid: target.role === "subadmin" ? target.uid : null,
+        dataBankFolderId: folder.ref.id,
+        addedByUid: auth.uid,
+        addedAt: now,
+      });
+      batch.update(clientFolder, { leadCount: FieldValue.increment(1), updatedAt: now });
+    }
 
     // The folder's own figure moves with it, so its card still adds up.
     batch.update(folder.ref, { promotedCount: FieldValue.increment(1) });
 
-    const message = `${employeeName} added a personal lead, ${name}, to ${folder.name ?? "the Data Bank"}.`;
-    batch.set(adminDb.collection("notifications").doc(), {
-      type: "PERSONAL_LEAD_ADDED",
-      leadId: leadRef.id,
-      targetRole: "admin",
-      targetUid: null,
-      payload: { message },
-      createdAt: now,
-      readAt: null,
-    });
-    if (subAdminUid) {
+    const notify = (targetRole: string, targetUid: string | null, message: string, type = "PERSONAL_LEAD_ADDED") =>
       batch.set(adminDb.collection("notifications").doc(), {
-        type: "PERSONAL_LEAD_ADDED",
+        type,
         leadId: leadRef.id,
-        targetRole: "subadmin",
-        targetUid: subAdminUid,
+        targetRole,
+        targetUid,
         payload: { message },
         createdAt: now,
         readAt: null,
       });
+
+    const told = new Set<string>();
+    if (!self) {
+      notify(
+        target.role,
+        target.uid,
+        `${actorName} gave you a lead, ${name}, from ${folderName}.`,
+        "NEW_LEAD_ASSIGNED"
+      );
+      told.add(target.uid);
+    }
+    const summary = self
+      ? `${actorName} added a personal lead, ${name}, to ${folderName}.`
+      : `${actorName} added a lead, ${name}, to ${folderName} and gave it to ${target.name}.`;
+    if (auth.role !== "admin") notify("admin", null, summary);
+    // The manager of whoever holds it hears about it, unless they did it or
+    // were just told.
+    const teamManager = target.role === "employee" ? target.subAdminUid : null;
+    if (teamManager && teamManager !== auth.uid && !told.has(teamManager)) {
+      notify("subadmin", teamManager, summary);
     }
 
     await batch.commit();
-    return { leadId: leadRef.id, folderName: folder.name ?? "the Data Bank" };
+    return { leadId: leadRef.id, folderName, assigneeName: target.name, self };
   });
 }
