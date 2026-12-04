@@ -26,6 +26,7 @@ import {
   validateKyc,
   type KycValues,
 } from "@/lib/kyc";
+import { KycAttachments } from "@/components/work/KycAttachments";
 import { formatBusinessDateTime } from "@/lib/dates";
 import type { Lead } from "@/hooks/useLeads";
 
@@ -235,6 +236,9 @@ export function KycPanel({ lead, getIdToken, onResult, compact = false, readOnly
           </span>
         </div>
       )}
+
+      {/* Files on the record (2026-12-04). Outside the form's Save: each file saves on its own. */}
+      <KycAttachments lead={lead} getIdToken={getIdToken} readOnly={readOnly} />
     </form>
   );
 }

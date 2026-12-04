@@ -420,3 +420,35 @@ describe('the type itself', () => {
     }
   });
 });
+
+// ---- The simple deal (owner, 2026-12-04): received − sent = profit, cut on the profit ----
+
+test('a simple deal: profit is received less sent, and the cut is on the profit', () => {
+  const deal = dealAmounts({ dealType: 'SIMPLE', receivedAmount: 500_000, payableAmount: 380_000 });
+  assert.equal(deal.profit, 120_000);
+  assert.equal(deal.cutBase, 120_000);
+  assert.equal(deal.payoutSource, 120_000);
+  assert.equal(deal.amountReceived, 500_000);
+  assert.equal(deal.legacyPayableAmount, 380_000);
+  // The ~30 old readers still land on the profit.
+  assert.equal(deal.amountReceived - deal.legacyPayableAmount, deal.profit);
+});
+
+test('a simple deal refuses more sent than received, and nothing received', () => {
+  assert.deepEqual(validateDealAmounts({ dealType: 'SIMPLE', receivedAmount: 0 }), ['Enter the amount received.']);
+  assert.equal(validateDealAmounts({ dealType: 'SIMPLE', receivedAmount: 10, payableAmount: 20 }).length, 1);
+  assert.deepEqual(validateDealAmounts({ dealType: 'SIMPLE', receivedAmount: 10, payableAmount: 10 }), []);
+});
+
+test('a stored simple deal reads back as received / sent / profit', () => {
+  const stored = { dealType: 'SIMPLE', receivedAmount: 500_000, payableAmount: 380_000, adjustment: 0, remaining: 120_000, cutBase: 120_000, payoutSource: 120_000, profit: 120_000 };
+  // `adjustment` is 0 on a simple deal; the sent amount lives in payableAmount.
+  const rows = dealFigureRows(stored);
+  assert.deepEqual(rows.map((r) => [r.label, r.value]), [
+    ['Amount Received', 500_000],
+    ['Amount Sent', 380_000],
+    ['Profit', 120_000],
+  ]);
+  assert.equal(readCutBase(stored), 120_000);
+  assert.equal(readPayoutSource(stored), 120_000);
+});

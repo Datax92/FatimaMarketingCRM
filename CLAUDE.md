@@ -16,6 +16,16 @@ these differences:
   below before touching any data code. Everything further down that talks about Firestore
   quotas, read meters, rules deploys, indexes deploys, quiet hours or leadSync is history.
 
+## Work tools (owner, 2026-12-04)
+
+- **Export leads to Excel** — the Export button on the leads screen (both widths), `ExportLeadsModal`: period (today, yesterday, this week/month, last month, year, custom) dated by added / last worked / closed, all leads in scope or only the listed ones. `lib/xlsx` writes the file itself (no dependency).
+- **Deals are simple by default**: `SIMPLE` = Amount Received, Amount Sent, Profit = Received − Sent; the cut base and the pot are the profit. The four older types still read for old deals and in Edit. Profit Distribution defaults the employee to **20%**, shows **no manager share** (`SHOW_MANAGER_SHARES = false`), and the rest is the company's.
+- **Invoices**: every deal gets a running number (`config/invoiceCounter`, inside the close transaction; `INV-00042`), printed as an invoice. **New Invoice** (`/invoice`, every role, home tile) makes the lead and closes it in one action (`createInvoice`); an open lead with the same number held by that person is closed instead of a second one made. Admin and managers choose who it is credited to.
+- **Reminders** (`reminders`, `lib/reminders`): GENERAL (anybody, optionally on a lead; admin/manager may set one for their people), ARRIVAL (a personal lead's arrival date — to the holder, and to the adder if different), INSTALLMENT (payment plans). They pop up in the app when due (`ReminderPopup`, in `GlobalLayout`) and the daily cron writes a bell notification for each due one (`announceDueReminders`, idempotent by derived id). `REMINDER_DUE` / `CLIENT_ARRIVAL` / `INSTALLMENT_DUE` are on the admin's bell. The cron is daily (06:00 Karachi), so the bell is by day and the pop-up is by the minute.
+- **Payment plans** (`paymentPlans`, `lib/paymentPlan`): down payment + instalments (monthly or every N months), schedule generated then editable; **Received** records money against one item in a transaction and refuses more than is left. Reminders 3 days before and on the day to the holder (the admin too on the day); paying an item, re-planning or cancelling closes its reminders. On the lead's **Payments & Reminders** tab and `/payment-plans`.
+- **Daily Entries** (`dailyEntries`, `dailyEntryConfig/main`, `lib/dailyEntries`): columns have permanent keys and editable labels; admin and managers rename, hide, reorder and add columns. Sr. No. is the row's place, Profit = Received − Sent, never stored. Everybody adds rows; own rows for an employee, team for a manager, all for admin/HR.
+- **KYC attachments**: `/api/kyc/attachments` (Bearer token), files in Firebase Storage `kyc/{leadId}/{id}`, list on `leads.kycAttachments`, 4 MB, photos or PDF, served only through the route with the lead's own access rule.
+
 ## Database: Neon Postgres behind the Firestore API
 
 - **One table, `docs`** (`path` PK, `parent`, `coll`, `id`, `data jsonb`, `create_time`,

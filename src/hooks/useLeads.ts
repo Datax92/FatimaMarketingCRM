@@ -147,6 +147,24 @@ export interface Lead {
   temperatureOverride?: string | null;
   intakeWarning?: string | null;
   customFields?: Record<string, string>;
+  /** A personal lead's arrival date (2026-12-04); a reminder fires on it. */
+  arrivalAt?: FirestoreTimestamp | null;
+  /** The payment plan on this lead, if one was made. */
+  paymentPlanId?: string | null;
+  /** The invoice number of the deal that closed it. */
+  invoiceNo?: number | null;
+  /** Files attached to the client record (CNIC copies, documents). */
+  kycAttachments?: KycAttachment[];
+}
+
+export interface KycAttachment {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  uploadedByUid: string;
+  uploadedByName: string;
+  uploadedAt: number;
 }
 
 /** Firestore Timestamps as they arrive on the client. */

@@ -50,6 +50,7 @@ import { MobileLeadDetail } from "./MobileLeadDetail";
 import type { CentreAction } from "./MobileTabBar";
 import type { LeadScope } from "@/components/leads/LeadsWorkspace";
 import { PersonalLeadModal } from "@/components/leads/PersonalLeadModal";
+import { ExportLeadsModal } from "@/components/leads/ExportLeadsModal";
 import { describeLeadSource } from "@/lib/leadSource";
 import { filterBySource, sourceOptions } from "@/lib/dataBankAssigned";
 
@@ -152,10 +153,11 @@ export function MobileLeads({
   const { isOpened, markOpened } = useOpenedLeads(user?.uid);
 
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("lead"));
   const [assigning, setAssigning] = useState<Lead | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [personalOpen, setPersonalOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   // The origin filter, in the URL beside `filter` — the desktop's, same key.
@@ -259,6 +261,12 @@ export function MobileLeads({
                 </svg>
               </HeaderCircle>
             )}
+            {/* Leads to Excel, by date. */}
+            <HeaderCircle label="Export leads to Excel" onClick={() => setExportOpen(true)}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+              </svg>
+            </HeaderCircle>
             {/* Filter by source — every origin on this list, with counts. */}
             <HeaderCircle
               label={source ? `Source: ${source}. Change source` : "Filter by source"}
@@ -730,6 +738,15 @@ export function MobileLeads({
               return false;
             }
           }}
+        />
+      )}
+
+      {exportOpen && (
+        <ExportLeadsModal
+          leads={leads}
+          listed={visible}
+          nameFor={(uid, lead) => employeeName(uid) ?? lead?.assigneeName ?? undefined}
+          onClose={() => setExportOpen(false)}
         />
       )}
 

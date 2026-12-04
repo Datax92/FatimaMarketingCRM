@@ -41,6 +41,7 @@ export const LEAD_SOURCE_LABELS: Record<string, string> = {
   WEBSITE: 'Website',
   REFERRAL: 'Referral',
   WALK_IN: 'Walk-in',
+  INVOICE: 'Invoice',
 };
 
 /**

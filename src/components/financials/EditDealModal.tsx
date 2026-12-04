@@ -94,7 +94,13 @@ export function EditDealModal({ deal, getIdToken, onClose, onDone }: EditDealMod
     field(isPricedType(storedType) ? 0 : readReceivedAmount(deal))
   );
   const [payableAmount, setPayableAmount] = useState(
-    field(storedType === "INSTALLMENTS" ? readAdjustment(deal) : storedType === "LUMP_SUM" ? deal.payableAmount : 0)
+    field(
+      storedType === "INSTALLMENTS"
+        ? readAdjustment(deal)
+        : storedType === "LUMP_SUM" || storedType === "SIMPLE"
+          ? deal.payableAmount
+          : 0
+    )
   );
   const [commission, setCommission] = useState(field(readCommission(deal)));
   const [paymentMethod, setPaymentMethod] = useState(deal.paymentMethod || "Cash");
@@ -229,7 +235,7 @@ export function EditDealModal({ deal, getIdToken, onClose, onDone }: EditDealMod
           options={DEAL_TYPES.map((type) => ({ value: type, label: DEAL_TYPE_LABELS[type] }))}
           value={dealType}
           onChange={(value) => setDealType(value as DealType)}
-          columns={isMobile ? 2 : 4}
+          columns={isMobile ? 2 : 5}
         />
 
         <div style={{ ...grid, marginTop: 12 }}>
@@ -275,7 +281,7 @@ export function EditDealModal({ deal, getIdToken, onClose, onDone }: EditDealMod
                 mobile={isMobile}
                 money
               />
-              <Field label="Payable amount (PKR)" value={payableAmount} onChange={setPayableAmount} mobile={isMobile} money />
+              <Field label={dealType === "SIMPLE" ? "Amount sent (PKR)" : "Payable amount (PKR)"} value={payableAmount} onChange={setPayableAmount} mobile={isMobile} money />
               {dealType === "LUMP_SUM" && (
                 <Field label="Commission (PKR) *" value={commission} onChange={setCommission} mobile={isMobile} money />
               )}

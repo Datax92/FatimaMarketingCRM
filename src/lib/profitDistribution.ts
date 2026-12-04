@@ -254,8 +254,14 @@ export function calculateDistribution(
  * line and a reader may want to name the field it came from.
  */
 export const DEFAULT_COMPANY_PERCENTAGE = 0;
-export const DEFAULT_EMPLOYEE_PERCENTAGE = 2;
-export const DEFAULT_SUBADMIN_PERCENTAGE = 2;
+/**
+ * **20% to the employee, nothing to a manager, the rest to the company**
+ * (owner, 2026-12-04). The admin can still change the employee's figure per
+ * deal; manager lines are no longer offered on the form, though splits that
+ * already carry one are read as they were.
+ */
+export const DEFAULT_EMPLOYEE_PERCENTAGE = 20;
+export const DEFAULT_SUBADMIN_PERCENTAGE = 0;
 
 /**
  * The stored form of a finalised split.

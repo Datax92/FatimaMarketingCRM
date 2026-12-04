@@ -15,6 +15,7 @@ import { formatMoney } from "@/lib/money";
 import { dealFigureRows, readDealType, DEAL_TYPE_LABELS } from "@/lib/dealAmounts";
 import { formatPhone } from "@/lib/phone";
 import { formatBusinessDate } from "@/lib/dates";
+import { invoiceReference } from "@/lib/invoice";
 import type { DealRecord } from "@/hooks/useFinancials";
 
 const COMPANY = {
@@ -52,7 +53,7 @@ function buildReceiptHtml(deal: DealRecord, employeeName?: string): string {
   const category = optional(deal.dealCategory);
   const notes = optional(deal.notes);
   employeeName = optional(employeeName) ?? undefined;
-  const receiptNo = esc(`MRE-${(deal.id ?? "").slice(-6).toUpperCase()}`);
+  const receiptNo = esc(invoiceReference(deal));
 
   const figureRows = figures
     .map(
@@ -68,7 +69,7 @@ function buildReceiptHtml(deal: DealRecord, employeeName?: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Receipt — ${clientName}</title>
+<title>Invoice ${receiptNo} — ${clientName}</title>
 <style>
   @page { size: A4; margin: 18mm 15mm; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -110,6 +111,7 @@ function buildReceiptHtml(deal: DealRecord, employeeName?: string): string {
     color: #2f7d78;
     margin-bottom: 2px;
   }
+  .header-text .doc-kind { font-size: 13px; font-weight: 800; letter-spacing: 3px; color: #1f3b39; margin-bottom: 2px; }
   .header-text p {
     font-size: 10.5px;
     color: #5b6d6b;
@@ -226,13 +228,14 @@ function buildReceiptHtml(deal: DealRecord, employeeName?: string): string {
     <img src="/fatima-logo.svg" alt="${COMPANY.name}" />
     <div class="header-text">
       <h1>${COMPANY.name}</h1>
+      <p class="doc-kind">INVOICE</p>
       <p>${COMPANY.address}${COMPANY.phone ? `<br />Phone: ${COMPANY.phone}` : ""}</p>
     </div>
   </div>
 
   <div class="meta">
     <div>
-      <span class="meta-label">Receipt No.</span><br />
+      <span class="meta-label">Invoice No.</span><br />
       <span class="meta-value">${receiptNo}</span>
     </div>
     <div>

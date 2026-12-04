@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Database, UserPlus, UserCheck } from "lucide-react";
+import { CalendarClock, Database, UserPlus, UserCheck } from "lucide-react";
 import { OverlayPanel, OverlayCard } from "@/components/ui/OverlayPanel";
 import {
   addPersonalLead,
@@ -49,6 +49,9 @@ export function PersonalLeadModal({
   const [folderId, setFolderId] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  // When the client is coming in (2026-12-04): a reminder fires that day.
+  const [arrivalDay, setArrivalDay] = useState("");
+  const [arrivalTime, setArrivalTime] = useState("11:00");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +95,8 @@ export function PersonalLeadModal({
         name: name.trim(),
         phone: phone.trim(),
         assignToUid: recipients.length > 0 ? assignTo || null : null,
+        arrivalDay: arrivalDay || null,
+        arrivalTime: arrivalDay ? arrivalTime : null,
       });
       if (res.ok) {
         onAdded(
@@ -160,6 +165,29 @@ export function PersonalLeadModal({
               style={{ ...inputStyle, fontVariantNumeric: "tabular-nums" }}
             />
           </label>
+        </OverlayCard>
+
+        <OverlayCard
+          title="Arrival (optional)"
+          icon={<CalendarClock size={14} color={TEAL} />}
+          hint="When the client is coming to the office. Whoever works the lead gets a reminder that day: this customer has arrived."
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.4fr) minmax(0,1fr)", gap: 10 }}>
+            <label style={fieldWrap}>
+              <span style={labelStyle}>Date</span>
+              <input type="date" value={arrivalDay} onChange={(event) => setArrivalDay(event.target.value)} disabled={busy} style={inputStyle} />
+            </label>
+            <label style={fieldWrap}>
+              <span style={labelStyle}>Time</span>
+              <input
+                type="time"
+                value={arrivalTime}
+                onChange={(event) => setArrivalTime(event.target.value)}
+                disabled={busy || !arrivalDay}
+                style={inputStyle}
+              />
+            </label>
+          </div>
         </OverlayCard>
 
         <OverlayCard

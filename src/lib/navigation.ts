@@ -225,10 +225,26 @@ const EMPLOYEE: NavSection[] = [
   },
 ];
 
+/** Invoices, reminders, payment plans and the day sheet — every role (2026-12-04). */
+const WORK: NavSection = {
+  id: "work",
+  label: "Work",
+  icon: "tasks",
+  items: [
+    { label: "New Invoice", path: "/invoice", tile: "Invoice", icon: "saleInvoice", hint: "Make an invoice and close the deal" },
+    { label: "Reminders", path: "/reminders", icon: "tasks", hint: "Calls, arrivals and payments due" },
+    { label: "Payment Plans", path: "/payment-plans", icon: "receivables", hint: "Down payments and instalments" },
+    { label: "Daily Entries", path: "/daily-entries", icon: "mirrorSheet", hint: "The day sheet: received, sent, profit" },
+  ],
+};
+
+/** Work goes just after the dashboard. */
+const withWork = (sections: NavSection[]): NavSection[] => [sections[0], WORK, ...sections.slice(1)];
+
 export function navFor(role: string | null | undefined, isHr = false): NavSection[] {
-  if (role === "admin") return ADMIN;
-  if (role === "subadmin") return subadmin(isHr);
-  if (role === "employee") return EMPLOYEE;
+  if (role === "admin") return withWork(ADMIN);
+  if (role === "subadmin") return withWork(subadmin(isHr));
+  if (role === "employee") return withWork(EMPLOYEE);
   return [];
 }
 

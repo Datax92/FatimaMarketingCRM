@@ -120,6 +120,11 @@ const RULES: Record<string, Rule> = {
     const folder = await load(`dataBankFolders/${d.folderId}`);
     return !!folder && folder.subAdminUid === c.uid;
   },
+  // 2026-12-04 — reminders, payment plans, the day sheet.
+  reminders: (c, d) => isAdmin(c) || (!!d && (d.ownerUid === c.uid || d.createdByUid === c.uid)),
+  paymentPlans: (c, d) => isAdmin(c) || isHr(c) || (!!d && d.holderUid === c.uid) || ownsTeam(c, d),
+  dailyEntries: (c, d) => isAdmin(c) || isHr(c) || (!!d && d.createdByUid === c.uid) || ownsTeam(c, d),
+  dailyEntryConfig: () => true,
   wa_messages: adminOnly,
   wa_conversations: adminOnly,
   wa_contacts: adminOnly,

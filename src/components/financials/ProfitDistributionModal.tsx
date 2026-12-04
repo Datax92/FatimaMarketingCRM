@@ -67,6 +67,9 @@ import { OverlayPanel, OverlayCard, OverlayFigures } from "@/components/ui/Overl
 import type { DealRecord } from "@/hooks/useFinancials";
 import type { EmployeeData } from "@/hooks/useEmployees";
 
+/** Manager shares are no longer offered on a new split (owner, 2026-12-04). */
+const SHOW_MANAGER_SHARES = false;
+
 const T = {
   ink: "var(--ink)",
   muted: "var(--ink-2)",
@@ -106,7 +109,11 @@ export function ProfitDistributionModal({
   // so a team change since the sale is reflected. The deal's own stamp is the
   // fallback for a deal closed before the hierarchy existed.
   const ownSubAdminUid = employee?.subAdminUid ?? deal.subAdminUid ?? null;
-  const ownSubAdmin = subAdmins.find((person) => person.uid === ownSubAdminUid) ?? null;
+  // **No manager cut** (owner, 2026-12-04): the form offers the employee and
+  // the company only. Kept as a name so the old manager branches read as off.
+  const ownSubAdmin: EmployeeData | null = SHOW_MANAGER_SHARES
+    ? (subAdmins.find((person) => person.uid === ownSubAdminUid) ?? null)
+    : null;
 
   const [employeePct, setEmployeePct] = useState(String(DEFAULT_EMPLOYEE_PERCENTAGE));
   const [ownSubPct, setOwnSubPct] = useState(ownSubAdmin ? String(DEFAULT_SUBADMIN_PERCENTAGE) : "0");
@@ -308,7 +315,7 @@ export function ProfitDistributionModal({
             stacked={isMobile}
           />
 
-          {ownSubAdmin ? (
+          {!SHOW_MANAGER_SHARES ? null : ownSubAdmin ? (
             <ShareRow
               icon={<Users size={15} />}
               person={ownSubAdmin.name}
@@ -336,6 +343,7 @@ export function ProfitDistributionModal({
 
           {/* Optional and the admin's call (§17). It starts as a picker rather
               than a percentage box for a person nobody has named yet. */}
+          {SHOW_MANAGER_SHARES && (
           <div
             style={{
               borderRadius: 12,
@@ -413,6 +421,7 @@ export function ProfitDistributionModal({
               )}
             </div>
           </div>
+          )}
 
           {/* The company's own cut (owner, 2026-09-24): a percentage of the
               base like the others, with its amount beside it. Whatever nobody

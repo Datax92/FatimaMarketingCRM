@@ -147,7 +147,7 @@ export function ClosedDealRecord({
             cursor: "pointer",
           }}
         >
-          Print receipt
+          Print invoice
         </button>
         {isAdmin && (
           <button

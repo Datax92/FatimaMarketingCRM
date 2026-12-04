@@ -36,6 +36,11 @@ export const ADMIN_ALERT_TYPES: string[] = [
   // the split is waiting on the admin.
   'DEAL_CLOSED_REVIEW',
   LEAD_PROMOTED,
+  // The admin's own reminders, client arrivals, and payments falling due
+  // (owner, 2026-12-04).
+  'REMINDER_DUE',
+  'CLIENT_ARRIVAL',
+  'INSTALLMENT_DUE',
 ];
 
 /**

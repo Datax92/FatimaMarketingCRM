@@ -42,7 +42,7 @@ import {
   dealAmounts,
   validateDealAmounts,
   isPricedType,
-  DEAL_TYPES,
+  NEW_DEAL_TYPES,
   DEAL_TYPE_LABELS,
   DEAL_TYPE_HINTS,
   CUT_BASE_LABELS,
@@ -68,6 +68,7 @@ import {
 } from "@/lib/pipelineStage";
 import { STAGE_TONES, StageIcon } from "@/components/leads/StageChrome";
 import { KycPanel } from "@/components/leads/KycPanel";
+import { LeadWorkPanel } from "@/components/work/LeadWorkPanel";
 import { describeLeadSource } from "@/lib/leadSource";
 import { dealCustomerFromKyc } from "@/lib/kyc";
 import {
@@ -82,7 +83,7 @@ import { M, MobileCard, MobileHeader, Segmented } from "./mobileChrome";
 import { EditDealModal } from "@/components/financials/EditDealModal";
 import { usePrintReceipt } from "@/components/financials/DealReceipt";
 
-type Tab = "notes" | "kyc" | "audit" | "deal";
+type Tab = "notes" | "kyc" | "plan" | "audit" | "deal";
 type Banner = { tone: "error" | "success"; text: string } | null;
 
 const EVENT_LABELS: Record<string, string> = {
@@ -441,6 +442,7 @@ export function MobileLeadDetail({
             label: `${historyTabLabel(followUps.length)}${followUps.length ? ` (${followUps.length})` : ""}`,
           },
           { key: "kyc", label: "KYC" },
+          { key: "plan", label: "Plan" },
           { key: "audit", label: "Audit" },
           { key: "deal", label: deal ? "Deal ✓" : "Deal" },
         ]}
@@ -762,6 +764,8 @@ export function MobileLeadDetail({
             readOnly={closed}
           />
         )}
+
+        {tab === "plan" && <LeadWorkPanel lead={lead} readOnly={isManagerView} />}
 
         {tab === "audit" && (
           <AuditTrail
@@ -1436,7 +1440,8 @@ function DealForm({
   const seeded = lead.dealDefaults ?? null;
   // The type decides the whole form — same four, same rules, same module as the
   // desktop pane. See `lib/dealAmounts`.
-  const [dealType, setDealType] = useState<DealType>("DOWN_PAYMENT");
+  // New deals are simple (owner, 2026-12-04): received, sent, profit.
+  const [dealType, setDealType] = useState<DealType>(NEW_DEAL_TYPES[0]);
   const [totalPrice, setTotalPrice] = useState(seeded?.totalPrice ? String(seeded.totalPrice) : "");
   const [downPayment, setDownPayment] = useState(
     seeded?.downPayment ? String(seeded.downPayment) : ""
@@ -1548,10 +1553,11 @@ function DealForm({
           />
         </label>
         {/* The type, first, because it decides every box under it. */}
+        {NEW_DEAL_TYPES.length > 1 && (
         <div style={FIELD_LABEL}>
           <span>Deal type</span>
           <div role="radiogroup" aria-label="Deal type" style={{ display: "grid", gap: 8 }}>
-            {DEAL_TYPES.map((type) => {
+            {NEW_DEAL_TYPES.map((type) => {
               const on = dealType === type;
               return (
                 <button
@@ -1583,6 +1589,7 @@ function DealForm({
             })}
           </div>
         </div>
+        )}
 
         {priced && (
           <>
@@ -1724,11 +1731,13 @@ function DealForm({
               <span style={{ fontSize: 11, fontWeight: 500, color: M.fainter }}>
                 {dealType === "LUMP_SUM"
                   ? "What the client paid the builder. Not our revenue — but the Cut is a percentage of it."
-                  : "Money received this cycle. The Cut is a percentage of this."}
+                  : dealType === "SIMPLE"
+                    ? "Everything the client paid on this deal."
+                    : "Money received this cycle. The Cut is a percentage of this."}
               </span>
             </label>
             <label style={FIELD_LABEL}>
-              <span>Payable amount (PKR)</span>
+              <span>{dealType === "SIMPLE" ? "Amount sent (PKR)" : "Payable amount (PKR)"}</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -1739,9 +1748,9 @@ function DealForm({
                 style={{ ...FIELD, fontVariantNumeric: "tabular-nums" }}
               />
             </label>
-            {dealType === "INSTALLMENTS" ? (
+            {dealType === "INSTALLMENTS" || dealType === "SIMPLE" ? (
               <label style={FIELD_LABEL}>
-                <span>Remaining (PKR)</span>
+                <span>{dealType === "SIMPLE" ? "Profit (PKR)" : "Remaining (PKR)"}</span>
                 <input
                   type="text"
                   readOnly
@@ -1756,7 +1765,9 @@ function DealForm({
                   }}
                 />
                 <span style={{ fontSize: 11, fontWeight: 500, color: M.fainter }}>
-                  Amount received &minus; payable. Calculated.
+                  {dealType === "SIMPLE"
+                    ? "Received − sent. Calculated. The employee's cut comes out of this."
+                    : "Amount received − payable. Calculated."}
                 </span>
               </label>
             ) : (
@@ -1835,7 +1846,7 @@ function DealForm({
         aria-live="polite"
       >
         <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.9px", color: M.tealDeep }}>
-          CUT BASE — {CUT_BASE_LABELS[dealType].toUpperCase()}
+          {dealType === "SIMPLE" ? "PROFIT TO SPLIT" : `CUT BASE — ${CUT_BASE_LABELS[dealType].toUpperCase()}`}
         </span>
         <span
           style={{
@@ -1854,6 +1865,7 @@ function DealForm({
           number on the first, because they are different questions and the
           phone has room to say so. The Cut itself is the admin's, in Profit
           Distribution. */}
+      {dealType !== "SIMPLE" && (
       <div
         style={{
           display: "flex",
@@ -1883,6 +1895,7 @@ function DealForm({
           {started ? formatMoney(amounts.payoutSource) : "—"}
         </span>
       </div>
+      )}
 
       {amountErrors.length > 0 && (
         <p
@@ -1978,7 +1991,7 @@ function DealRecord({
             cursor: "pointer",
           }}
         >
-          Print
+          Print invoice
         </button>
         {getIdToken && (
           <button

@@ -758,7 +758,14 @@ export async function listPersonalLeadFolders(token: string): Promise<ActionResu
 /** A lead somebody found themselves, filed under a Data Bank folder and given to the person chosen. */
 export async function addPersonalLead(
   token: string,
-  input: { folderId: string; name: string; phone: string; assignToUid?: string | null }
+  input: {
+    folderId: string;
+    name: string;
+    phone: string;
+    assignToUid?: string | null;
+    arrivalDay?: string | null;
+    arrivalTime?: string | null;
+  }
 ): Promise<ActionResult<{ leadId: string; folderName: string; assigneeName: string; self: boolean }>> {
   if (IS_DEMO) return demo.addPersonalLead(input);
   return _addPersonalLead(token, input);

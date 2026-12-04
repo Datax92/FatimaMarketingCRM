@@ -27,6 +27,7 @@ import {
 } from "@/lib/pipelineStage";
 import { STAGE_TONES, StageIcon } from "./StageChrome";
 import { KycPanel } from "./KycPanel";
+import { LeadWorkPanel } from "@/components/work/LeadWorkPanel";
 import { describeLeadSource } from "@/lib/leadSource";
 import { dealCustomerFromKyc, kycCompleteness } from "@/lib/kyc";
 import {
@@ -54,7 +55,7 @@ import {
   dealCutRows,
   readDealType,
   isPricedType,
-  DEAL_TYPES,
+  NEW_DEAL_TYPES,
   DEAL_TYPE_LABELS,
   DEAL_TYPE_HINTS,
   CUT_BASE_LABELS,
@@ -76,7 +77,7 @@ import {
   PhoneCall, AlertTriangle, CheckCircle2, ArrowLeft, Users, Lock, CalendarCheck, Printer,
 } from "lucide-react";
 
-type Tab = "FOLLOW_UPS" | "KYC" | "AUDIT_TRAIL" | "DEAL_ENTRY";
+type Tab = "FOLLOW_UPS" | "KYC" | "PLAN" | "AUDIT_TRAIL" | "DEAL_ENTRY";
 
 type Banner = { tone: "error" | "success"; text: string } | null;
 
@@ -193,6 +194,8 @@ export function LeadDetailPane({
     // does after a call are write down what happened and write down who the
     // client turned out to be.
     { key: "KYC", label: "KYC", count: kycFilled || null },
+    // Reminders and the payment plan (2026-12-04).
+    { key: "PLAN", label: "Payments & Reminders", count: null },
     // A number only when the whole trail is loaded: "50" over a trail with
     // more behind it, or "0" before it has been asked for, would both be wrong.
     { key: "AUDIT_TRAIL", label: "Audit Trail", count: events && !moreEvents ? events.length : null },
@@ -437,6 +440,8 @@ export function LeadDetailPane({
           {activeTab === "KYC" && (
             <KycPanel lead={lead} getIdToken={getIdToken} onResult={setBanner} readOnly={closed} />
           )}
+
+          {activeTab === "PLAN" && <LeadWorkPanel lead={lead} readOnly={isManagerView} />}
 
           {activeTab === "AUDIT_TRAIL" && (
             <AuditPanel
@@ -1362,7 +1367,8 @@ function DealEntryForm({
    * paid from — all four differ, and none of them is a variation on the others.
    * See the table in `lib/dealAmounts`.
    */
-  const [dealType, setDealType] = useState<DealType>("DOWN_PAYMENT");
+  // New deals are simple (owner, 2026-12-04): received, sent, profit.
+  const [dealType, setDealType] = useState<DealType>(NEW_DEAL_TYPES[0]);
   const [totalPrice, setTotalPrice] = useState(seeded?.totalPrice ? String(seeded.totalPrice) : "");
   const [downPayment, setDownPayment] = useState(
     seeded?.downPayment ? String(seeded.downPayment) : ""
@@ -1515,12 +1521,13 @@ function DealEntryForm({
               buttons rather than a select: they carry a line of explanation
               each, and picking the wrong one is the single most expensive
               mistake available on this form. */}
+          {NEW_DEAL_TYPES.length > 1 && (
           <div
             role="radiogroup"
             aria-label="Deal type"
             className="mb-4 grid gap-2 sm:grid-cols-2"
           >
-            {DEAL_TYPES.map((type) => {
+            {NEW_DEAL_TYPES.map((type) => {
               const on = dealType === type;
               return (
                 <button
@@ -1541,6 +1548,7 @@ function DealEntryForm({
               );
             })}
           </div>
+          )}
 
           <div className="grid gap-x-4.5 gap-y-3.5 sm:grid-cols-2">
             {/* ---- Down Payment / Confirmation ---- */}
@@ -1690,11 +1698,13 @@ function DealEntryForm({
                   <span className="text-[11px] text-[var(--ink-3)]">
                     {dealType === "LUMP_SUM"
                       ? "What the client paid the builder. Not our revenue — but the Cut is a percentage of it."
-                      : "Money received this cycle. The Cut is a percentage of this."}
+                      : dealType === "SIMPLE"
+                        ? "Everything the client paid on this deal."
+                        : "Money received this cycle. The Cut is a percentage of this."}
                   </span>
                 </label>
                 <label className={FIELD_LABEL_CLASS}>
-                  <span>Payable Amount (PKR)</span>
+                  <span>{dealType === "SIMPLE" ? "Amount Sent (PKR)" : "Payable Amount (PKR)"}</span>
                   <input
                     type="number"
                     min="0"
@@ -1704,12 +1714,14 @@ function DealEntryForm({
                     className={`${INPUT_CLASS} tabular-nums`}
                   />
                   <span className="text-[11px] text-[var(--ink-3)]">
-                    What is payable out of the amount received.
+                    {dealType === "SIMPLE"
+                      ? "What was sent on — to the builder, the seller or the owner."
+                      : "What is payable out of the amount received."}
                   </span>
                 </label>
-                {dealType === "INSTALLMENTS" ? (
+                {dealType === "INSTALLMENTS" || dealType === "SIMPLE" ? (
                   <label className={FIELD_LABEL_CLASS}>
-                    <span>Remaining (PKR)</span>
+                    <span>{dealType === "SIMPLE" ? "Profit (PKR)" : "Remaining (PKR)"}</span>
                     <input
                       type="text"
                       readOnly
@@ -1719,7 +1731,9 @@ function DealEntryForm({
                       className={`${INPUT_CLASS} tabular-nums bg-[var(--paper-2)] text-[var(--ink-2)]`}
                     />
                     <span className="text-[11px] text-[var(--ink-3)]">
-                      Amount Received &minus; Payable Amount. Calculated.
+                      {dealType === "SIMPLE"
+                        ? "Received − Sent. Calculated. The employee's cut comes out of this."
+                        : "Amount Received − Payable Amount. Calculated."}
                     </span>
                   </label>
                 ) : (
@@ -1809,6 +1823,24 @@ function DealEntryForm({
             in Profit Distribution, and offering a percentage here would create
             a second answer to a question that must have one.
           */}
+          {dealType === "SIMPLE" ? (
+            <div
+              className="mt-4 rounded-lg border border-[var(--brand-edge)] bg-[var(--brand-wash)] px-4.5 py-3.5"
+              aria-live="polite"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <span className="min-w-0">
+                  <span className="block text-xs tracking-[1px] text-[var(--brand)]">PROFIT</span>
+                  <span className="mt-0.5 block text-[11px] text-[var(--ink-3)]">
+                    The admin splits it: 20% to the employee by default, the rest to the company.
+                  </span>
+                </span>
+                <span className="text-[17px] font-medium tabular-nums text-[var(--brand)]">
+                  {started ? formatMoney(amounts.profit) : "—"}
+                </span>
+              </div>
+            </div>
+          ) : (
           <div
             className="mt-4 rounded-lg border border-[var(--brand-edge)] bg-[var(--brand-wash)] px-4.5 py-3.5"
             aria-live="polite"
@@ -1840,6 +1872,7 @@ function DealEntryForm({
               </span>
             </div>
           </div>
+          )}
 
           <button
             type="submit"
@@ -1882,7 +1915,7 @@ function DealRecord({
             className="flex items-center gap-1.5 rounded-full border border-[var(--rule)] px-3.5 py-1.5 text-[12.5px] text-[var(--brand)] hover:bg-[var(--brand-wash)]"
           >
             <Printer size={14} />
-            Print
+            Print invoice
           </button>
           {getIdToken && (
             <button

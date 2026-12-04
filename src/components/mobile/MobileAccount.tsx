@@ -233,7 +233,24 @@ const EMPLOYEE_SECTIONS: Section[] = [
   { title: "Appearance", d: I.palette, items: [{ label: "Appearance", path: "/appearance", d: I.palette }] },
 ];
 
+/** Invoices, reminders, payment plans and the day sheet — every role (2026-12-04). */
+const WORK_SECTION: Section = {
+  title: "Work",
+  d: I.receipt,
+  items: [
+    { label: "New Invoice", path: "/invoice", d: I.receipt },
+    { label: "Reminders", path: "/reminders", d: I.clock },
+    { label: "Payment Plans", path: "/payment-plans", d: I.calendar },
+    { label: "Daily Entries", path: "/daily-entries", d: I.sheet },
+  ],
+};
+
 function sectionsFor(role: string | undefined, isHr: boolean): Section[] {
+  const base = baseSectionsFor(role, isHr);
+  return base.length ? [WORK_SECTION, ...base] : base;
+}
+
+function baseSectionsFor(role: string | undefined, isHr: boolean): Section[] {
   if (role === "admin") return ADMIN_SECTIONS;
   if (role === "subadmin") return subAdminSections(isHr);
   if (role === "employee") return EMPLOYEE_SECTIONS;

@@ -8,6 +8,7 @@ import { HIDDEN_IN_QUIET, useQuietHours } from "@/hooks/useQuietHours";
 import { navFor } from "@/lib/navigation";
 import { MobileShell } from "./mobile/MobileShell";
 import { IncomingLeadPopup } from "./leads/IncomingLeadPopup";
+import { ReminderPopup } from "./work/ReminderPopup";
 import { Navbar } from "./shell/Navbar";
 
 /**
@@ -32,7 +33,13 @@ export function GlobalLayout({ children }: { children: React.ReactNode }) {
   if (!user) return <>{children}</>;
 
   // Portals to document.body and renders nothing unless an employee has a lead waiting.
-  const leadOffer = <IncomingLeadPopup />;
+  const leadOffer = (
+    <>
+      <IncomingLeadPopup />
+      {/* A reminder whose time has come (2026-12-04). */}
+      <ReminderPopup />
+    </>
+  );
 
   if (isMobile)
     return (

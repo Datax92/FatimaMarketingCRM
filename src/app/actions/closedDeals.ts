@@ -9,6 +9,9 @@ import { isTerminal } from "@/lib/leadStatus";
 import { karachiMonthKey } from "@/lib/dates";
 import { normalizeDealCategory } from "@/lib/constants/deals";
 import { FieldValue, Timestamp, Transaction } from "@/lib/db/firestore";
+import { INVOICE_COUNTER_PATH, nextInvoiceNo, formatInvoiceNo } from "@/lib/invoice";
+import { phoneKey } from "@/lib/dataBank";
+import type { DecodedAuth } from "@/lib/firebase/serverAuth";
 
 /**
  * The Entry Module (FR-20, FR-21, BR-18, BR-19).
@@ -78,10 +81,19 @@ export async function closeDeal(
   token: string,
   leadId: string,
   input: DealEntryInput
-): Promise<ActionResult<{ dealId: string; profit: number }>> {
+): Promise<ActionResult<{ dealId: string; profit: number; invoiceNo: number }>> {
   return runAction("closeDeal", async () => {
     const auth = await verifyAuth(token);
+    return closeDealCore(auth, leadId, input);
+  });
+}
 
+/**
+ * Everything `closeDeal` checks before it touches the database. Throws the
+ * first problem in words; shared with `createInvoice` so an invoice is
+ * refused before its lead is created rather than after.
+ */
+function checkDealInput(input: DealEntryInput) {
     const customerName = (input.customer?.name ?? "").trim();
     if (!customerName) {
       throw new UserFacingError("Enter the customer's name.");
@@ -131,11 +143,34 @@ export async function closeDeal(
     const dealCategory = normalizeDealCategory(input.dealCategory);
     const monthKey = karachiMonthKey(dealDate);
 
+    return {
+      customerName, phoneDigits, serviceDescription, amounts, dealType, totalPrice, downPayment,
+      confirmationAmount, adjustment, discount, downPaymentKind, receivedAmount, commission, remaining,
+      cutBase, payoutSource, profit, amountReceived, legacyPayableAmount, email, dealDate, dealCategory, monthKey,
+    };
+}
+
+async function closeDealCore(
+  auth: DecodedAuth,
+  leadId: string,
+  input: DealEntryInput,
+  opts: { fromInvoice?: boolean } = {}
+): Promise<{ dealId: string; profit: number; invoiceNo: number }> {
+    const {
+      customerName, phoneDigits, serviceDescription, amounts, dealType, totalPrice, downPayment,
+      confirmationAmount, adjustment, discount, downPaymentKind, receivedAmount, commission, remaining,
+      cutBase, payoutSource, profit, amountReceived, legacyPayableAmount, email, dealDate, dealCategory, monthKey,
+    } = checkDealInput(input);
+
     return adminDb.runTransaction(async (t: Transaction) => {
       const leadRef = adminDb.collection("leads").doc(leadId);
       const dealRef = adminDb.collection("closedDeals").doc(leadId);
+      const counterRef = adminDb.collection(INVOICE_COUNTER_PATH.collection).doc(INVOICE_COUNTER_PATH.doc);
 
-      const [leadSnap, dealSnap] = await Promise.all([t.get(leadRef), t.get(dealRef)]);
+      const [leadSnap, dealSnap, counterSnap] = await Promise.all([t.get(leadRef), t.get(dealRef), t.get(counterRef)]);
+      // The next invoice number, taken inside the transaction that closes the
+      // deal, so two deals closed together cannot share one.
+      const invoiceNo = nextInvoiceNo(counterSnap.exists ? counterSnap.data()?.next : 0);
 
       if (!leadSnap.exists) {
         throw new UserFacingError("That lead no longer exists.");
@@ -244,6 +279,9 @@ export async function closeDeal(
         // is not a claim that anything is wrong with the deal.
         distributionStatus: "PENDING",
 
+        invoiceNo,
+        fromInvoice: opts.fromInvoice === true,
+
         dealDate,
         enteredAt: FieldValue.serverTimestamp(),
       });
@@ -252,7 +290,9 @@ export async function closeDeal(
         status: "CLOSED_WON",
         closedAt: FieldValue.serverTimestamp(),
         closedDealId: leadId,
+        invoiceNo,
       });
+      t.set(counterRef, { next: invoiceNo, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
 
       // A closed deal is a "Client Registration" on the KPI dashboard. Counted
       // in the month of the deal date, and credited to the employee who worked
@@ -287,7 +327,7 @@ export async function closeDeal(
         targetRole: "admin",
         targetUid: null,
         payload: {
-          message: `${customerName}: ${describeDealAmounts(amounts)} Finalize Profit Distribution.`,
+          message: `${formatInvoiceNo(invoiceNo)} · ${customerName}: ${describeDealAmounts(amounts)} Finalize Profit Distribution.`,
           dealType,
           netProfit: profit,
           cutBase,
@@ -328,9 +368,8 @@ export async function closeDeal(
         },
       });
 
-      return { dealId: leadId, profit };
+      return { dealId: leadId, profit, invoiceNo };
     });
-  });
 }
 
 /**
@@ -544,5 +583,112 @@ export async function updateClosedDeal(
 
       return { dealId, profit: amounts.profit, reopened };
     });
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* New Invoice, from the home screen (owner, 2026-12-04)                       */
+/* -------------------------------------------------------------------------- */
+
+export interface InvoiceInput extends DealEntryInput {
+  /**
+   * Who the deal is credited to. An employee: always themselves. The admin:
+   * anyone active. A manager: themselves or their own team.
+   */
+  creditToUid?: string | null;
+}
+
+/**
+ * Raises an invoice: **makes the lead and closes it in one go**, so it lands
+ * under Closed in Leads and waits in Profit Distribution like any other deal.
+ *
+ * If an open lead with this number already belongs to the person (or, for a
+ * manager, to their team; for the admin, anyone), that lead is closed instead
+ * of a second one being made — one client, one record.
+ */
+export async function createInvoice(
+  token: string,
+  input: InvoiceInput
+): Promise<ActionResult<{ leadId: string; dealId: string; profit: number; invoiceNo: number; reusedLead: boolean }>> {
+  return runAction("createInvoice", async () => {
+    const auth = await verifyAuth(token);
+    // Every figure checked before anything is written.
+    const { customerName } = checkDealInput(input);
+    const key = phoneKey(input.customer?.phone);
+
+    // Who is credited.
+    const wanted = auth.role === "employee" ? auth.uid : (input.creditToUid ?? "").trim() || auth.uid;
+    const userSnap = await adminDb.collection("users").doc(wanted).get();
+    if (!userSnap.exists) throw new UserFacingError("That account no longer exists.");
+    const user = userSnap.data()!;
+    if (user.status === "DISABLED") throw new UserFacingError("That person's account is paused — choose someone else.");
+    const role = (user.role as string) ?? "employee";
+    if (auth.role === "subadmin" && wanted !== auth.uid && !(role === "employee" && user.subAdminUid === auth.uid)) {
+      throw new UserFacingError("You can credit an invoice to yourself or your own team.");
+    }
+    const holderName = (user.name as string) ?? (user.email as string) ?? "Unnamed";
+    const holderTeam = role === "subadmin" ? wanted : role === "admin" ? null : ((user.subAdminUid as string) ?? null);
+
+    // An open lead for this number the person may close?
+    if (key) {
+      const open = await adminDb.collection("leads").where("phoneKey", "==", key).limit(20).get();
+      const mine = open.docs.find((doc) => {
+        const lead = doc.data();
+        if (isTerminal(lead.status) || !lead.assignedUserId) return false;
+        if (lead.assignedUserId !== wanted) return false;
+        return (
+          auth.role === "admin" ||
+          lead.assignedUserId === auth.uid ||
+          (auth.role === "subadmin" && lead.subAdminUid === auth.uid)
+        );
+      });
+      if (mine) {
+        const closed = await closeDealCore(auth, mine.id, input, { fromInvoice: true });
+        return { leadId: mine.id, ...closed, reusedLead: true };
+      }
+    }
+
+    const actorName = auth.name ?? auth.email ?? "Somebody";
+    const now = FieldValue.serverTimestamp();
+    const leadRef = adminDb.collection("leads").doc();
+    await leadRef.set({
+      name: customerName,
+      phone: (input.customer?.phone ?? "").trim(),
+      phoneKey: key || null,
+      email: (input.customer?.email ?? "").trim() || null,
+      city: (input.customer?.city ?? "").trim() || null,
+      status: "ACCEPTED",
+      source: "INVOICE",
+      assignedUserId: wanted,
+      assigneeName: holderName,
+      attemptedAssignees: [wanted],
+      distributionMethod: "MANUAL",
+      assignedByUid: auth.uid,
+      assignedByRole: auth.role,
+      assignedByName: actorName,
+      subAdminUid: holderTeam,
+      followUpCount: 0,
+      callCount: 0,
+      customFields: {},
+      createdAt: now,
+      assignedAt: now,
+      acceptedAt: now,
+      lastActivityAt: now,
+    });
+    await leadRef.collection("events").doc().set({
+      type: "INVOICE_CREATED",
+      actorUid: auth.uid,
+      at: now,
+      meta: { creditedTo: wanted, creditedToName: holderName },
+    });
+
+    try {
+      const closed = await closeDealCore(auth, leadRef.id, input, { fromInvoice: true });
+      return { leadId: leadRef.id, ...closed, reusedLead: false };
+    } catch (error) {
+      // Nothing half-made: the lead exists only to carry this deal.
+      await adminDb.recursiveDelete(leadRef).catch(() => leadRef.delete().catch(() => {}));
+      throw error;
+    }
   });
 }

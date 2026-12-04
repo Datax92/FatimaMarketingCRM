@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 
 import { ADMIN_ALERT_TYPES, isAdminAlert } from './adminAlerts.ts';
 
-test("the admin's panel carries exactly the five the owner asked for", () => {
+test("the admin's panel carries the five the owner asked for, plus reminders (2026-12-04)", () => {
   assert.deepEqual(ADMIN_ALERT_TYPES, [
     'ATTENDANCE_CHECK_IN',
     'ATTENDANCE_LATE',
     'ATTENDANCE_ABSENT',
     'DEAL_CLOSED_REVIEW',
     'LEAD_PROMOTED',
+    'REMINDER_DUE',
+    'CLIENT_ARRIVAL',
+    'INSTALLMENT_DUE',
   ]);
 });
 

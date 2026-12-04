@@ -93,11 +93,20 @@
 /* The four types                                                              */
 /* -------------------------------------------------------------------------- */
 
-export const DEAL_TYPES = ['DOWN_PAYMENT', 'CONFIRMATION', 'INSTALLMENTS', 'LUMP_SUM'] as const;
+export const DEAL_TYPES = ['SIMPLE', 'DOWN_PAYMENT', 'CONFIRMATION', 'INSTALLMENTS', 'LUMP_SUM'] as const;
+
+/**
+ * **What a new deal is entered as** (owner, 2026-12-04): "deals should be
+ * simple — amount received, amount sent, profit". The other four types stay
+ * readable so every deal recorded under them still displays and splits exactly
+ * as it did; they are no longer offered on the form.
+ */
+export const NEW_DEAL_TYPES = ['SIMPLE'] as const;
 
 export type DealType = (typeof DEAL_TYPES)[number];
 
 export const DEAL_TYPE_LABELS: Record<DealType, string> = {
+  SIMPLE: 'Deal',
   DOWN_PAYMENT: 'Down Payment',
   CONFIRMATION: 'Confirmation',
   INSTALLMENTS: 'Installments',
@@ -106,6 +115,7 @@ export const DEAL_TYPE_LABELS: Record<DealType, string> = {
 
 /** One line under each option on the form, in the terms the business uses. */
 export const DEAL_TYPE_HINTS: Record<DealType, string> = {
+  SIMPLE: 'Amount received, less the amount sent on. What is left is the profit.',
   DOWN_PAYMENT: 'A price agreed, with a down payment against it.',
   CONFIRMATION: 'A price agreed, with a confirmation amount paid and more due later.',
   INSTALLMENTS: 'Money received this cycle, less what is payable out of it.',
@@ -121,6 +131,7 @@ export const DEAL_TYPE_HINTS: Record<DealType, string> = {
  * "on the remaining when there is one" are the same single expression.
  */
 export const CUT_BASE_LABELS: Record<DealType, string> = {
+  SIMPLE: 'Profit',
   DOWN_PAYMENT: 'Remaining',
   CONFIRMATION: 'Remaining',
   INSTALLMENTS: 'Amount Received',
@@ -132,6 +143,7 @@ export const CUT_BASE_LABELS: Record<DealType, string> = {
  * the money the client has actually handed over (owner, 2026-09-24).
  */
 export const CUT_SOURCE_LABELS: Record<DealType, string> = {
+  SIMPLE: 'Profit',
   DOWN_PAYMENT: 'Down Payment',
   CONFIRMATION: 'Confirmation',
   INSTALLMENTS: 'Remaining',
@@ -296,6 +308,22 @@ export function dealAmounts(input: DealAmountsInput): DealAmounts {
     };
   }
 
+  if (dealType === 'SIMPLE') {
+    // Received − Sent = Profit, and the Cut is a percentage **of the profit**,
+    // paid out of it; the company keeps the rest (owner, 2026-12-04).
+    const profit = round(receivedAmount - payableAmount);
+    return {
+      ...common,
+      remaining: profit,
+      cutBase: profit,
+      payoutSource: profit,
+      companyRevenue: profit,
+      amountReceived: receivedAmount,
+      legacyPayableAmount: payableAmount,
+      profit,
+    };
+  }
+
   if (dealType === 'INSTALLMENTS') {
     const remaining = round(receivedAmount - payableAmount);
     return {
@@ -368,6 +396,16 @@ export function validateDealAmounts(input: DealAmountsInput): string[] {
     return errors;
   }
 
+  if (dealType === 'SIMPLE') {
+    const received = money(input.receivedAmount);
+    const sent = money(input.payableAmount);
+    if (received <= 0) errors.push('Enter the amount received.');
+    if (sent > received) {
+      errors.push('The amount sent cannot be more than the amount received.');
+    }
+    return errors;
+  }
+
   if (dealType === 'INSTALLMENTS') {
     const received = money(input.receivedAmount);
     const payable = money(input.payableAmount);
@@ -426,6 +464,9 @@ export function describeDealAmounts(amounts: DealAmounts): string {
   const discount = amounts.discount > 0 ? `, discount ${rs(amounts.discount)}` : '';
 
   switch (amounts.dealType) {
+    case 'SIMPLE':
+      return `Received ${rs(amounts.receivedAmount)}, sent ${rs(amounts.payableAmount)}, ` +
+        `profit ${rs(amounts.profit)}. ${cut}`;
     case 'LUMP_SUM':
       return `Lump sum — client paid ${rs(amounts.receivedAmount)} to the builder, ` +
         `commission to us ${rs(amounts.commission)}. ${cut}`;
@@ -511,6 +552,11 @@ export function readAdjustment(deal: StoredDealAmounts): number {
   return deal.adjustment != null ? num(deal.adjustment) : num(deal.payableAmount);
 }
 
+/** A simple deal's amount sent on. Stored in `payableAmount`; `adjustment` is 0 on it. */
+export function readSentAmount(deal: StoredDealAmounts): number {
+  return num(deal.payableAmount);
+}
+
 /** The discount on a priced deal. 0 on every deal entered before it existed. */
 export function readDiscount(deal: StoredDealAmounts): number {
   return isPricedType(readDealType(deal)) ? num(deal.discount) : 0;
@@ -558,6 +604,7 @@ export function readRemaining(deal: StoredDealAmounts): number | null {
  */
 export function readCutBase(deal: StoredDealAmounts): number {
   const type = readDealType(deal);
+  if (type === 'SIMPLE') return readRemaining(deal) ?? 0;
   // **Priced deals are always derived, never read from the stored copy.** The
   // stored `cutBase` on a deal entered before 2026-09-24 is the Total Price —
   // the old rule — and a deal still waiting to be split must be split by the
@@ -577,6 +624,7 @@ export function readCutBase(deal: StoredDealAmounts): number {
  */
 export function readPayoutSource(deal: StoredDealAmounts): number {
   const type = readDealType(deal);
+  if (type === 'SIMPLE') return readRemaining(deal) ?? 0;
   if (isPricedType(type)) return readDownPayment(deal) ?? 0;
   if (deal.payoutSource != null) return num(deal.payoutSource);
   if (type === 'LUMP_SUM') return readCommission(deal);
@@ -609,6 +657,14 @@ export function dealFigureRows(
     ];
   }
 
+  if (type === 'SIMPLE') {
+    return [
+      { label: 'Amount Received', value: readReceivedAmount(deal) },
+      { label: 'Amount Sent', value: readSentAmount(deal) },
+      { label: 'Profit', value: readRemaining(deal), strong: true },
+    ];
+  }
+
   if (type === 'INSTALLMENTS') {
     return [
       { label: 'Amount Received', value: readReceivedAmount(deal) },
@@ -638,6 +694,10 @@ export function dealCutRows(
   deal: StoredDealAmounts
 ): Array<{ label: string; value: number; note: string }> {
   const type = readDealType(deal);
+  // One number on a simple deal: the cut is a share of the profit and comes out of it.
+  if (type === 'SIMPLE') {
+    return [{ label: 'Profit to split', value: readCutBase(deal), note: 'the employee gets their cut of this; the company keeps the rest' }];
+  }
   return [
     {
       label: `Cut base — ${CUT_BASE_LABELS[type]}`,

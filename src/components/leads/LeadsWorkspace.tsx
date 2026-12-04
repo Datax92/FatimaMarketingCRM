@@ -47,9 +47,10 @@ import { LeadWindowNotice } from "@/components/leads/LeadWindowNotice";
 import { AssignModal } from "@/components/admin/AssignModal";
 import { LeadDetailPane } from "./LeadDetailPane";
 import { PersonalLeadModal } from "./PersonalLeadModal";
+import { ExportLeadsModal } from "./ExportLeadsModal";
 import { WorkspaceEmpty } from "./WorkspaceEmpty";
 import { Pager } from "@/components/employees/DossierControls";
-import { Search, SlidersHorizontal, Database, ChevronLeft, Check, X, UserPlus } from "lucide-react";
+import { Search, SlidersHorizontal, Database, ChevronLeft, Check, X, UserPlus, FileSpreadsheet } from "lucide-react";
 
 /**
  * What each role may do from this screen.
@@ -183,12 +184,13 @@ export function LeadsWorkspace({
   const { subAdmins } = useSubAdmins(canAssignSideways && roleReady);
 
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("lead"));
   // Read state is per-person and per-browser — see the hook for why it is not
   // a field on the lead.
   const { isOpened, markOpened } = useOpenedLeads(user?.uid);
   const [assigningLead, setAssigningLead] = useState<Lead | null>(null);
   const [personalOpen, setPersonalOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [banner, setBanner] = useState<{ tone: "error" | "success"; text: string } | null>(null);
 
   // The URL is the single source of truth for the chip — derived, never mirrored
@@ -386,6 +388,14 @@ export function LeadsWorkspace({
               <span>Personal lead</span>
             </button>
           )}
+          {/* Leads to Excel, by date — every role, over what this screen holds. */}
+          <button
+            onClick={() => setExportOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 py-1.5 pr-3.5 pl-3 text-[12.5px] text-white transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <FileSpreadsheet size={13} />
+            <span>Export</span>
+          </button>
           {!scope && CAPABILITIES[workspaceRole].canCreateLead && (
             <Link
               href="/admin/data-bank"
@@ -686,6 +696,15 @@ export function LeadsWorkspace({
             setSelectedId(leadId);
             markOpened(leadId);
           }}
+        />
+      )}
+
+      {exportOpen && (
+        <ExportLeadsModal
+          leads={inScope}
+          listed={visible}
+          nameFor={employeeName}
+          onClose={() => setExportOpen(false)}
         />
       )}
 

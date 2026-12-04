@@ -19,6 +19,7 @@ import { karachiDayKey } from '@/lib/dates';
 import { isQuotaExhausted } from '@/lib/quotaError';
 import { DEFAULT_NO_CONTACT_DAYS } from '@/lib/constants/monitoring';
 import { owningSubAdminFor } from '@/lib/constants/hierarchy';
+import { announceDueReminders } from '@/lib/server/reminderWrites';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,10 +65,16 @@ async function handleGET(request: Request) {
   try {
     // The whole rotation, read once for every lead this run moves.
     const roster: RosterShare = {};
-    const [autoAssigned, reassigned, reminded] = await Promise.all([
+    const [autoAssigned, reassigned, reminded, remindersAnnounced] = await Promise.all([
       processExpiredNewLeads(roster),
       processExpiredAssignments(roster),
       remindUncontactedLeads(),
+      // Reminders, client arrivals and instalments due today (2026-12-04).
+      // Its own failure is logged and never stops the lane's sweep.
+      announceDueReminders().catch((error) => {
+        console.error('[cron] reminders failed', error);
+        return -1;
+      }),
     ]);
 
     return NextResponse.json({
@@ -75,6 +82,7 @@ async function handleGET(request: Request) {
       autoAssigned,
       reassigned,
       noContactReminders: reminded,
+      remindersAnnounced,
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {

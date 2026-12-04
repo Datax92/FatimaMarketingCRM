@@ -24,7 +24,9 @@ import {
   type DecodedAuth,
 } from "@/lib/firebase/serverAuth";
 import { runAction, UserFacingError, type ActionResult } from "@/lib/actionResult";
-import { FieldValue } from "@/lib/db/firestore";
+import { FieldValue, Timestamp } from "@/lib/db/firestore";
+import { karachiClock, karachiInstant } from "@/lib/reminders";
+import { addReminder } from "@/lib/server/reminderWrites";
 import {
   assignedPhoneMessage,
   duplicatePhoneMessage,
@@ -1964,10 +1966,22 @@ export async function listPersonalLeadFolders(
  */
 export async function addPersonalLead(
   token: string,
-  input: { folderId: string; name: string; phone: string; assignToUid?: string | null }
+  input: {
+    folderId: string;
+    name: string;
+    phone: string;
+    assignToUid?: string | null;
+    /** When the client is coming in: `YYYY-MM-DD` and `HH:MM`, Karachi (2026-12-04). */
+    arrivalDay?: string | null;
+    arrivalTime?: string | null;
+  }
 ): Promise<ActionResult<{ leadId: string; folderName: string; assigneeName: string; self: boolean }>> {
   return runAction("addPersonalLead", async () => {
     const auth = await verifyAuth(token);
+
+    // An arrival date makes a reminder on that day for whoever holds the lead.
+    const arrivalMs = input.arrivalDay ? karachiInstant(input.arrivalDay, input.arrivalTime) : null;
+    if (input.arrivalDay && arrivalMs === null) throw new UserFacingError("Choose a valid arrival date.");
 
     const name = (input.name ?? "").trim();
     const phone = (input.phone ?? "").trim();
@@ -2056,7 +2070,29 @@ export async function addPersonalLead(
       assignedAt: now,
       acceptedAt: now,
       lastActivityAt: now,
+      arrivalAt: arrivalMs !== null ? Timestamp.fromMillis(arrivalMs) : null,
     });
+
+    if (arrivalMs !== null) {
+      const createdBy = { uid: auth.uid, name: auth.name ?? auth.email ?? "Somebody" };
+      const arrival = {
+        kind: "ARRIVAL" as const,
+        title: `Arrival at ${karachiClock(arrivalMs)}.`,
+        dueMs: arrivalMs,
+        leadId: leadRef.id,
+        leadName: name,
+        createdBy,
+      };
+      addReminder(batch, { ...arrival, owner: { uid: target.uid, role: target.role, name: target.name } });
+      // Whoever added it hears too, when they gave it to somebody else.
+      if (!self) {
+        addReminder(batch, {
+          ...arrival,
+          owner: { uid: auth.uid, role: auth.role ?? "employee", name: createdBy.name },
+          title: `Arrival at ${karachiClock(arrivalMs)} — ${target.name} is handling it.`,
+        });
+      }
+    }
 
     batch.set(leadRef.collection("events").doc(), {
       type: "PERSONAL_LEAD_ADDED",
@@ -2068,6 +2104,7 @@ export async function addPersonalLead(
         addedByName: actorName,
         assignedTo: target.uid,
         assignedToName: target.name,
+        arrivalAt: arrivalMs,
       },
     });
 

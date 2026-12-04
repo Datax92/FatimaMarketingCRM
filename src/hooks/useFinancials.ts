@@ -77,6 +77,10 @@ export interface DealRecord {
   enteredByUid?: string;
   customer?: DealCustomer;
   serviceDescription?: string;
+  /** Sequential invoice number, given when the deal is closed (2026-12-04). Absent on older deals. */
+  invoiceNo?: number | null;
+  /** True when the deal was raised from New Invoice on the home screen. */
+  fromInvoice?: boolean;
   paymentMethod?: string;
   /** Rental / Installment / Investment. Absent on deals predating the field. */
   dealCategory?: string;
