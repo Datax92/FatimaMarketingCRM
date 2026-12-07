@@ -166,7 +166,16 @@ async function ingestLead(leadgenId: string, value: Record<string, unknown>): Pr
   }
 
   const details = await fetchLeadDetails(leadgenId);
-  const campaign = await resolveCampaign(adId);
+  // The ad lookup needs an ads_read token; the lead's own fields do not.
+  // Whichever answered wins, the ad lookup first.
+  const looked = await resolveCampaign(adId);
+  const origin = details.origin;
+  const campaign = {
+    campaignId: looked.campaignId ?? origin?.campaignId ?? null,
+    campaignName: looked.campaignName ?? origin?.campaignName ?? null,
+    adName: looked.adName ?? origin?.adName ?? null,
+    adsetName: looked.adsetName ?? origin?.adsetName ?? null,
+  };
 
   const result = await fileAndOfferMetaLead({
     leadgenId,

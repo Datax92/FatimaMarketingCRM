@@ -31,6 +31,18 @@ export interface NormalizedLead {
   /** Any question on the form we don't have a canonical mapping for. */
   customFields: Record<string, string>;
   metaCreatedTime: string | null;
+  /**
+   * Where Meta says the lead came from. Read off the lead itself, which the
+   * Page token may do (`leads_retrieval`) — the ad, which it may not, was the
+   * only place this used to be asked, so every lead arrived without a campaign
+   * name and was filed under "Form 1234…" (2026-12-05).
+   */
+  origin?: {
+    campaignId: string | null;
+    campaignName: string | null;
+    adName: string | null;
+    adsetName: string | null;
+  };
 }
 
 export interface CampaignInfo {
@@ -143,7 +155,7 @@ export async function fetchLeadDetails(leadgenId: string): Promise<NormalizedLea
     throw new Error('META_PAGE_ACCESS_TOKEN is not set — cannot retrieve lead details.');
   }
 
-  const url = `${GRAPH_BASE}/${encodeURIComponent(leadgenId)}?fields=field_data,created_time,ad_id,form_id&access_token=${encodeURIComponent(token)}`;
+  const url = `${GRAPH_BASE}/${encodeURIComponent(leadgenId)}?fields=field_data,created_time,ad_id,form_id,campaign_id,campaign_name,ad_name,adset_name&access_token=${encodeURIComponent(token)}`;
   const response = await fetch(url, { cache: 'no-store' });
 
   if (!response.ok) {
@@ -154,9 +166,21 @@ export async function fetchLeadDetails(leadgenId: string): Promise<NormalizedLea
   const data = (await response.json()) as {
     field_data?: MetaLeadField[];
     created_time?: string;
+    campaign_id?: string;
+    campaign_name?: string;
+    ad_name?: string;
+    adset_name?: string;
   };
 
-  return normalizeLeadFields(data.field_data ?? [], data.created_time ?? null);
+  return {
+    ...normalizeLeadFields(data.field_data ?? [], data.created_time ?? null),
+    origin: {
+      campaignId: data.campaign_id ?? null,
+      campaignName: data.campaign_name ?? null,
+      adName: data.ad_name ?? null,
+      adsetName: data.adset_name ?? null,
+    },
+  };
 }
 
 /**

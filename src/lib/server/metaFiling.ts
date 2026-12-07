@@ -54,9 +54,23 @@ export interface FileResult {
  * stop it retrying something that will never succeed. Only a genuine failure
  * (Firestore unreachable) throws, because that one *should* be retried.
  */
+/**
+ * The folder a lead goes to. A campaign's own folder if it has one; otherwise,
+ * when this campaign's form was already filing into a "Form …" folder (leads
+ * that arrived before the campaign name could be read, 2026-12-05), that
+ * folder — so one campaign never splits across two.
+ */
+async function folderIdFor(source: ReturnType<typeof resolveMetaSource>): Promise<string> {
+  const own = metaFolderId(source);
+  if (source.basis !== 'CAMPAIGN' || !source.formId) return own;
+  if ((await adminDb.collection(FOLDERS).doc(own).get()).exists) return own;
+  const legacy = metaFolderId({ ...source, key: `form_${source.formId}`, basis: 'FORM' });
+  return (await adminDb.collection(FOLDERS).doc(legacy).get()).exists ? legacy : own;
+}
+
 export async function fileMetaLead(lead: MetaLeadInput): Promise<FileResult> {
   const source = resolveMetaSource(lead);
-  const folderId = metaFolderId(source);
+  const folderId = await folderIdFor(source);
   const folderRef = adminDb.collection(FOLDERS).doc(folderId);
   const { values, extraFields } = buildMetaRecord(lead);
 
@@ -117,6 +131,17 @@ export async function fileMetaLead(lead: MetaLeadInput): Promise<FileResult> {
     const missing = extraFields.filter((field) => !known.has(field.key));
     const patch: Record<string, unknown> = {};
     if (source.label && data.name !== source.label) patch.name = source.label;
+    // A form folder that has now been told its campaign becomes that campaign's.
+    const known_ = (data.metaSource ?? {}) as { basis?: string; campaignId?: string | null };
+    if (source.basis === 'CAMPAIGN' && known_.basis !== 'CAMPAIGN') {
+      patch.metaSource = {
+        key: source.key,
+        basis: source.basis,
+        campaignId: source.campaignId,
+        formId: source.formId,
+        adId: source.adId,
+      };
+    }
     if (missing.length > 0) patch.fields = FieldValue.arrayUnion(...missing);
     if (Object.keys(patch).length > 0) await folderRef.update(patch);
   }
