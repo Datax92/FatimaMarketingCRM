@@ -47,6 +47,8 @@ import {
   type LeadStatus,
 } from "@/lib/leadStatus";
 import { whatsAppUrl, telUrl, formatPhone } from "@/lib/phone";
+import { formEmail } from "@/lib/formAnswers";
+import { FormAnswers } from "./FormAnswers";
 import { formatMoney, formatAmount } from "@/lib/money";
 import {
   dealAmounts,
@@ -284,8 +286,8 @@ export function LeadDetailPane({
           {lead.phone ? formatPhone(lead.phone) : <span className="text-[var(--ink-3)]">Not provided</span>}
         </FactCell>
 
-        <FactCell icon={<Mail size={13} />} label="EMAIL" title={lead.email || undefined}>
-          {lead.email || <span className="text-[var(--ink-3)]">Not provided</span>}
+        <FactCell icon={<Mail size={13} />} label="EMAIL" title={formEmail(lead.email, lead.customFields) || undefined}>
+          {formEmail(lead.email, lead.customFields) || <span className="text-[var(--ink-3)]">Not provided</span>}
         </FactCell>
 
         <FactCell icon={<MapPin size={13} />} label="CITY / AREA">
@@ -309,6 +311,8 @@ export function LeadDetailPane({
           {lead.assignedUserId ? (assigneeName ?? "Assigned") : <span className="text-[var(--warn)]">(Unassigned)</span>}
         </FactCell>
       </div>
+
+      <FormAnswers customFields={lead.customFields} />
 
       {/* ---------------------------------------------------------------- */}
       {/* Pipeline stage bar                                               */}

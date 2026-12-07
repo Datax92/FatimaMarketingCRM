@@ -82,6 +82,8 @@ import { STAGE_STATUSES, statusLabel } from "@/lib/leadStatus";
 import { M, MobileCard, MobileHeader, Segmented } from "./mobileChrome";
 import { EditDealModal } from "@/components/financials/EditDealModal";
 import { usePrintReceipt } from "@/components/financials/DealReceipt";
+import { FormAnswers } from "@/components/leads/FormAnswers";
+import { formEmail } from "@/lib/formAnswers";
 
 type Tab = "notes" | "kyc" | "plan" | "audit" | "deal";
 type Banner = { tone: "error" | "success"; text: string } | null;
@@ -192,7 +194,7 @@ export function MobileLeadDetail({
       [
         { label: "PHONE", value: lead.phone ? formatPhone(lead.phone) : "Not provided" },
         { label: "CITY / AREA", value: lead.city || "Not specified" },
-        { label: "EMAIL", value: lead.email || "Not provided" },
+        { label: "EMAIL", value: formEmail(lead.email, lead.customFields) || "Not provided" },
         { label: "ASSIGNEE", value: lead.assignedUserId ? (assigneeName ?? "Assigned") : "Unassigned" },
         { label: "STAGE", value: LEAD_STATUS_LABELS[lead.status] ?? lead.status },
         // The exact origin, folder and all (§1) — the phone shows the same
@@ -518,6 +520,8 @@ export function MobileLeadDetail({
             </div>
           ))}
         </div>
+
+        <FormAnswers customFields={lead.customFields} compact />
 
         {lead.intakeWarning && (
           <div

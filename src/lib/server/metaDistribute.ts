@@ -39,11 +39,8 @@ import {
   laneDisplayName,
   normalizeLaneUids,
   type CycleState,
-  acceptDeadlineFrom,
-  acceptWindowPhrase,
 } from '@/lib/distribution';
 import { readLaneRoster } from './laneRoster';
-import { ACCEPT_WINDOW_MS, ACCEPT_WINDOW_MINUTES } from '@/lib/constants/distribution';
 import { PROMOTED_FOLDER_ID } from '@/lib/dataBank';
 import { fileMetaLead, type FileResult } from './metaFiling';
 import type { MetaLeadInput } from '@/lib/metaIntake';
@@ -175,7 +172,13 @@ export async function offerMetaRecordToLane(recordId: string): Promise<MetaOffer
       dataBankFolderName: folder.name ?? null,
       notes: record.notes ?? null,
 
-      status: 'ASSIGNED',
+      /*
+        **Assigned outright, no offer** (owner, 2026-12-07: "it should be
+        directly assigned … no accept or pass on"). Nobody was accepting, so
+        leads went round the lane all day. ACCEPTED with no deadline means the
+        sweep never moves it and the holder simply has it.
+      */
+      status: 'ACCEPTED',
       assignedUserId: assignee,
       assigneeName,
       // The recipient's team — their own uid for a manager, or a Sales manager
@@ -186,7 +189,6 @@ export async function offerMetaRecordToLane(recordId: string): Promise<MetaOffer
         subAdminUid: (profile.subAdminUid as string | undefined) ?? null,
       }),
       distributionMethod: 'AUTO',
-      acceptDeadlineAt: acceptDeadlineFrom(Date.now(), ACCEPT_WINDOW_MS, leadRef.id),
       attemptedAssignees: [assignee],
       autoRotationCycleSnapshot: newState,
       /*
@@ -203,6 +205,7 @@ export async function offerMetaRecordToLane(recordId: string): Promise<MetaOffer
       customFields,
       createdAt: now,
       assignedAt: now,
+      acceptedAt: now,
       lastActivityAt: now,
       metaCreatedTime: record.metaSubmittedAt ?? null,
     });
@@ -246,7 +249,7 @@ export async function offerMetaRecordToLane(recordId: string): Promise<MetaOffer
       targetRole,
       targetUid: assignee,
       payload: {
-        message: `New Facebook lead: ${record.name ?? 'Unnamed lead'}. ${acceptWindowPhrase(Date.now(), ACCEPT_WINDOW_MINUTES, leadRef.id)}`,
+        message: `New Facebook lead assigned to you: ${record.name ?? 'Unnamed lead'}. It is in your leads — call them now.`,
       },
       createdAt: now,
       readAt: null,

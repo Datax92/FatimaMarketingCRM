@@ -25,7 +25,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, Check, Clock, Megaphone, Phone, Radio, Sparkles } from "lucide-react";
+import { Check, Clock, Megaphone, Phone, Radio, Sparkles } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -34,7 +34,6 @@ import { acceptLead, passLead } from "@/lib/clientActions";
 import { describeLeadSource } from "@/lib/leadSource";
 import { ACCEPT_WINDOW_MINUTES } from "@/lib/constants/distribution";
 import { formatTimeLeft } from "@/lib/distribution";
-import { LEAD_SCORE_WEIGHTS } from "@/lib/leadPriority";
 import { timestampMillis } from "@/lib/dates";
 import { groupMetaLeads, isMetaLead } from "@/lib/metaLeadGroups";
 import { FullPageSpinner, Banner } from "@/components/admin/AdminShared";
@@ -256,23 +255,7 @@ function OfferCard({
             <Check size={16} />
             {busy ? "Working…" : "Accept"}
           </button>
-          <button
-            type="button"
-            onClick={() => onAnswer("PASS")}
-            disabled={disabled}
-            title={`Passing costs ${LEAD_SCORE_WEIGHTS.pass} points on your lane score`}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--rule)] bg-[var(--brand-wash)] px-2.5 py-3 text-[13.5px] text-[var(--ink-2)] transition-colors hover:border-[var(--brand-edge)]"
-            style={{ opacity: disabled && !busy ? 0.5 : 1, cursor: disabled ? "default" : "pointer" }}
-          >
-            <ArrowRightLeft size={15} />
-            Pass on
-          </button>
         </div>
-        {/* Said before the button, not discovered after it. */}
-        <p className="mt-2 text-[10.5px] leading-normal text-[var(--ink-3)]">
-          Passing hands it to the next person in the lane and costs {LEAD_SCORE_WEIGHTS.pass} points on
-          your priority score.
-        </p>
       </div>
     </div>
   );

@@ -211,8 +211,10 @@ async function autoAssignLead(leadId: string, roster: RosterShare): Promise<bool
       assignedAt: now,
       lastActivityAt: now,
       distributionMethod: 'AUTO',
-      status: 'ASSIGNED',
-      acceptDeadlineAt: acceptDeadlineFrom(Date.now(), ACCEPT_WINDOW_MS, leadId),
+      // Assigned outright, no accept window (owner, 2026-12-07).
+      status: 'ACCEPTED',
+      acceptedAt: now,
+      acceptDeadlineAt: FieldValue.delete(),
       adminAssignDeadlineAt: FieldValue.delete(),
       autoRotationCycleSnapshot: newState,
       attemptedAssignees: FieldValue.arrayUnion(assignee),
@@ -230,7 +232,7 @@ async function autoAssignLead(leadId: string, roster: RosterShare): Promise<bool
       leadId,
       targetRole: recipients.get(assignee)?.targetRole ?? 'employee',
       targetUid: assignee,
-      message: `You have been assigned a new lead: ${lead.name ?? leadId}. ${acceptWindowPhrase(Date.now(), ACCEPT_WINDOW_MINUTES, leadId)}`,
+      message: `You have been assigned a new lead: ${lead.name ?? leadId}. It is in your leads.`,
     });
 
     t.set(configRef, cyclePatch(newState, now), { merge: true });
